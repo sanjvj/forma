@@ -2,25 +2,25 @@ import { allowedOrigins, sessionToken, browserPolicy } from './policy.js';
 import express from 'express';
 import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
-import { randomBytes, createHash, timingSafeEqual, scrypt } from 'node:crypto';
-import { initial, snapshot, totals } from '../../../packages/shared/src/domain.js';
+import { randomBytes } from 'node:crypto';
+import {
+  derive,
+  matches,
+  digest,
+  requestLink,
+  finishLink,
+  completion,
+  address,
+  password,
+} from './accounts.js';
+import { deliveryMode } from './mail.js';
+import { snapshot, totals } from '../../../packages/shared/src/domain.js';
 const db = new PrismaClient(),
   app = express(),
   port = Number(process.env.PORT || 4317);
 const production = process.env.NODE_ENV === 'production';
 const origins = allowedOrigins(production, port, process.env.ORIGIN);
-let hashing = 0;
-const credentials = z.object({
-  email: z.email().max(254).toLowerCase(),
-  password: z.string().min(10).max(128),
-});
-const hash = (password: string, salt: string) =>
-  new Promise<Buffer>((resolve, reject) =>
-    scrypt(password, salt, 64, { N: 131072, r: 8, p: 1, maxmem: 192 * 1024 * 1024 }, (e, out) =>
-      e ? reject(e) : resolve(out),
-    ),
-  );
-const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+const credentials = z.object({ email: address, password });
 const cookie = (s: string, seconds: number) =>
   'forma=' +
   s +
@@ -45,7 +45,10 @@ app.use('/api', (req, res, next) => {
   }
   next();
 });
-app.use(['/api/signup', '/api/login'], express.json({ limit: '4kb' }));
+app.use(
+  ['/api/signup', '/api/forgot', '/api/complete', '/api/verify', '/api/login'],
+  express.json({ limit: '4kb' }),
+);
 app.use('/api/workspace', express.json({ limit: '3mb' }));
 const hits = new Map<string, number>();
 setInterval(() => hits.clear(), 60000).unref();
@@ -53,39 +56,74 @@ app.use('/api', async (req, res) => {
   const fail = (status: number, error: string) => res.status(status).json({ error });
   const token = sessionToken(req.headers.cookie);
   const key = token ? digest(token) : '';
-  if (req.method === 'POST' && ['/signup', '/login'].includes(req.path)) {
+  if (
+    req.method === 'POST' &&
+    ['/signup', '/login', '/forgot', '/complete', '/verify'].includes(req.path)
+  ) {
     const ip = req.ip || '';
     hits.set(ip, (hits.get(ip) || 0) + 1);
     if ((hits.get(ip) || 0) > 12) return fail(429, 'Try again in a minute.');
-    const data = credentials.safeParse(req.body);
-    if (!data.success) return fail(400, 'Enter a valid email and a password of 10–128 characters.');
-    const { email, password } = data.data;
-    let user = await db.designer.findUnique({
-      where: { email },
-      select: { id: true, password: true },
-    });
-    if (hashing >= 2) return fail(503, 'Sign-in is busy. Try again shortly.');
-    hashing++;
-    const salt = user?.password.split(':')[0] || randomBytes(16).toString('hex'),
-      result = await hash(password, salt).finally(() => {
-        hashing--;
+    const origin = process.env.ORIGIN || req.get('origin') || 'http://127.0.0.1:' + port;
+    if (req.path === '/signup' || req.path === '/forgot') {
+      const data = z.object({ email: address }).safeParse(req.body);
+      if (!data.success) return fail(400, 'Enter a valid email address.');
+      // Return the same acknowledgement regardless of account status or mail latency.
+      void requestLink(
+        db,
+        data.data.email,
+        req.path === '/signup' ? 'signup' : 'reset',
+        origin,
+      ).catch(() => console.error('Account email delivery failed.'));
+      return res.status(202).json({ mode: deliveryMode });
+    }
+    if (req.path === '/complete') {
+      const input = completion.safeParse(req.body);
+      if (!input.success)
+        return fail(400, 'Check the email link and enter a password of 10–128 characters.');
+      const result = await finishLink(db, input.data);
+      if (result === 'busy') return fail(503, 'Try again shortly.');
+      if (result === 'password')
+        return fail(400, 'Enter the current password for the account being verified.');
+      if (result !== 'ok')
+        return fail(400, 'This link is invalid, expired or already used. Request a new email.');
+      return res.json({ ok: true });
+    }
+    if (req.path === '/login') {
+      const data = credentials.safeParse(req.body);
+      if (!data.success)
+        return fail(400, 'Enter a valid email and a password of 10–128 characters.');
+      const { email, password } = data.data;
+      const user = await db.designer.findUnique({
+        where: { email },
+        select: { id: true, password: true },
       });
-    if (req.path === '/signup') {
-      if (user) return fail(409, 'Unable to register. Try signing in.');
-      user = await db.designer.create({
-        data: { email, password: salt + ':' + result.toString('hex'), workspace: initial() },
+      const result = await derive(password, user?.password);
+      if (!result) return fail(503, 'Sign-in is busy. Try again shortly.');
+      if (!user || !matches(user.password, result))
+        return fail(401, 'Incorrect email or password.');
+      const raw = randomBytes(32).toString('hex');
+      const issued = await db.$transaction(async (tx) => {
+        // Serialize session issuance with password changes.
+        const [current] = await tx.$queryRaw<
+          { password: string }[]
+        >`SELECT password FROM "Designer" WHERE id=${user.id} FOR UPDATE`;
+        if (current?.password !== user.password) return false;
+        await tx.session.deleteMany({
+          where: { OR: [{ expires: { lte: new Date() } }, { digest: key }] },
+        });
+        await tx.session.create({
+          data: {
+            digest: digest(raw),
+            designerId: user.id,
+            expires: new Date(Date.now() + 86400000),
+          },
+        });
+        return true;
       });
-    } else if (!user || !timingSafeEqual(result, Buffer.from(user.password.split(':')[1], 'hex')))
-      return fail(401, 'Incorrect email or password.');
-    const raw = randomBytes(32).toString('hex');
-    await db.session.deleteMany({
-      where: { OR: [{ expires: { lte: new Date() } }, { digest: key }] },
-    });
-    await db.session.create({
-      data: { digest: digest(raw), designerId: user.id, expires: new Date(Date.now() + 86400000) },
-    });
-    res.set('Set-Cookie', cookie(raw, 86400));
-    return res.json({ ok: true });
+      if (!issued) return fail(401, 'Sign in again.');
+      res.set('Set-Cookie', cookie(raw, 86400));
+      return res.json({ ok: true });
+    }
   }
   if (req.path === '/logout' && req.method === 'POST') {
     await db.session.deleteMany({ where: { digest: key } });
@@ -103,12 +141,33 @@ app.use('/api', async (req, res) => {
   }
   const session = await db.session.findFirst({
     where: { digest: key, expires: { gt: new Date() } },
-    select: { designer: { select: { workspace: true, email: true, revision: true, id: true } } },
+    select: {
+      designer: {
+        select: { workspace: true, email: true, revision: true, id: true, verifiedAt: true },
+      },
+    },
   });
   if (!session) return fail(401, 'Sign in again.');
   const { workspace, email, revision, id } = session.designer;
+  if (req.path === '/verify' && req.method === 'POST') {
+    if (!session.designer.verifiedAt)
+      await requestLink(
+        db,
+        email,
+        'verify',
+        process.env.ORIGIN || req.get('origin') || 'http://127.0.0.1:' + port,
+      );
+    return res.json({ mode: deliveryMode });
+  }
   if (req.path !== '/workspace') return fail(404, 'Not found');
-  if (req.method === 'GET') return res.json({ email, revision, workspace, account: id });
+  if (req.method === 'GET')
+    return res.json({
+      email,
+      revision,
+      workspace,
+      account: id,
+      verified: !!session.designer.verifiedAt,
+    });
   if (req.method !== 'PUT') return fail(405, 'Unsupported method');
   const body = snapshot.extend({ account: z.uuid() }).safeParse(req.body);
   if (!body.success) return fail(400, 'Check your entries and retry.');
@@ -153,7 +212,7 @@ app.use('/api', async (req, res) => {
 });
 app.use(express.static('apps/web/dist'));
 app.get(
-  /^\/(dashboard|leads|customers|settings|quotations(?:\/(?:archive|new|[a-f0-9-]+\/(?:draft|v[0-9]+)))?)$/,
+  /^\/(account|dashboard|leads|customers|settings|quotations(?:\/(?:archive|new|[a-f0-9-]+\/(?:draft|v[0-9]+)))?)$/,
   (_req, res) => res.sendFile('apps/web/dist/index.html', { root: process.cwd() }),
 );
 app.use((_req, res) => {

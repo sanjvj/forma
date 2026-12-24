@@ -131,3 +131,7 @@ Close the [decision register](DECISIONS.md) with the owner, then attach tests an
 ## A4 customer document
 
 Use a fresh page for each major section even when the preceding page has space. Order the cover, room pricing, pricing overview, payment schedule, material specifications and conditions with signature and date. Repeat column headings on overflow and number all pages. The supplied format supersedes the earlier PDF subtotal exclusion. Keep the quote number, version and editable payment schedule. Review the studio's sample commercial wording before customer use. Existing project materials remain unchanged.
+
+## Verified email and password recovery
+
+A new user follows a single-use email link and sets a password before a studio is created. Existing users keep access and verify their email in Studio settings using their current password. Only verified accounts can reset a password. A successful reset revokes all previous sessions and requires sign-in again. No customer or quotation information belongs in account emails.

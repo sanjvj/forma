@@ -16,6 +16,7 @@
     "@tailwindcss/vite": "4",
     "@types/express": "5",
     "@types/node": "20",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "19",
     "@types/react-dom": "19",
     "eslint": "10",
@@ -32,6 +33,7 @@
     "@hugeicons/react": "^1.1.11",
     "@prisma/client": "6.19.0",
     "express": "5",
+    "nodemailer": "^11.1.0",
     "react": "19",
     "react-dom": "19",
     "zod": "4"

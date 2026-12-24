@@ -492,7 +492,11 @@ function SpaceTitle({
   );
 }
 
-const schema = snapshot.extend({ email: z.email(), account: z.uuid() });
+const schema = snapshot.extend({
+  verified: z.boolean().optional(),
+  email: z.email(),
+  account: z.uuid(),
+});
 type Session = z.infer<typeof schema>;
 async function api(path: string, data?: unknown) {
   const res = await fetch('/api/' + path, {
@@ -522,10 +526,126 @@ function notifyAccountChange() {
     /* session checks also run on focus */
   }
 }
+type Mode = 'login' | 'signup' | 'forgot' | 'reset' | 'verify' | 'activate';
+const link =
+  location.pathname === '/account'
+    ? location.hash.match(/^#(signup|reset|verify)=([a-f0-9]{64})$/)
+    : null;
+if (location.pathname === '/account') {
+  if (location.hash) history.replaceState(null, '', '/account');
+  // Following a second email link in this tab changes only the fragment.
+  window.addEventListener('hashchange', () => {
+    if (location.hash) location.reload();
+  });
+}
+
+function Delivery({ local }: { local: boolean }) {
+  return local ? (
+    <p className="mail-preview">
+      Local testing · No email was sent. Eligible links are saved in the private .local/outbox
+      folder.
+    </p>
+  ) : null;
+}
 function Login() {
-  const [signup, toggle] = useState(false),
-    [error, err] = useState(''),
-    [pending, busy] = useState(false);
+  const [mode, change] = useState<Mode>(
+    link?.[1] === 'reset'
+      ? 'reset'
+      : link?.[1] === 'verify'
+        ? 'verify'
+        : link
+          ? 'activate'
+          : 'login',
+  );
+  const [email, setEmail] = useState('');
+  const [error, err] = useState(
+    location.pathname === '/account' && !link
+      ? 'This link is incomplete. Open the link in your latest email.'
+      : '',
+  );
+  const [pending, busy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [local, setLocal] = useState(false);
+  const [success, setSuccess] = useState('');
+  const [remaining, count] = useState(0);
+  useEffect(() => {
+    if (!remaining) return;
+    const timer = setTimeout(() => count(remaining - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [remaining]);
+  const request = mode === 'signup' || mode === 'forgot';
+  const newPassword = mode === 'activate' || mode === 'reset';
+  function go(next: Mode) {
+    change(next);
+    err('');
+    setSent(false);
+    setSuccess('');
+    count(0);
+  }
+  const title = {
+    login: 'Welcome back',
+    signup: 'Create your studio',
+    forgot: 'Forgot password?',
+    reset: 'Choose a new password',
+    activate: 'Set your password',
+    verify: 'Verify your email',
+  }[mode];
+  const action = {
+    login: 'Sign in',
+    signup: 'Send verification link',
+    forgot: 'Send reset link',
+    reset: 'Reset password',
+    activate: 'Verify and create account',
+    verify: 'Verify email',
+  }[mode];
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (pending) return;
+    const data = new FormData(e.currentTarget);
+    const password = data.get('password');
+    if (newPassword && password !== data.get('confirm')) {
+      err('Passwords do not match. Re-enter the same password in both fields.');
+      return;
+    }
+    err('');
+    busy(true);
+    try {
+      if (request) {
+        const response = await api(mode, { email: email.trim() });
+        setLocal(z.object({ mode: z.string() }).parse(response).mode === 'local');
+        setSent(true);
+        count(60);
+      } else if (mode === 'login') {
+        await api('login', { email: email.trim(), password });
+        notifyAccountChange();
+        if (location.pathname === '/account') location.replace('/dashboard');
+        else location.reload();
+      } else {
+        await api('complete', { token: link?.[2], purpose: link?.[1], password });
+        if (mode === 'verify') {
+          location.replace('/settings');
+          return;
+        }
+        if (mode === 'reset') {
+          try {
+            localStorage.setItem('forma-recheck', crypto.randomUUID());
+          } catch {
+            /* Recheck on focus. */
+          }
+        }
+        go('login');
+        setSuccess(
+          mode === 'reset'
+            ? 'Password updated. All previous sessions have ended. Sign in again.'
+            : 'Email verified. Your studio is ready. Sign in to continue.',
+        );
+      }
+    } catch (x) {
+      err(message(x));
+    } finally {
+      busy(false);
+    }
+  }
   return (
     <main className="login">
       <div className="hero">
@@ -533,57 +653,174 @@ function Login() {
         <h1>Room by room.</h1>
         <p>One place for your clients and quotations.</p>
       </div>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          busy(true);
-          try {
-            await api(
-              signup ? 'signup' : 'login',
-              Object.fromEntries(new FormData(e.currentTarget)),
-            );
-            notifyAccountChange();
-            location.reload();
-          } catch (x) {
-            err(message(x));
-            busy(false);
-          }
-        }}
-      >
-        <h2>{signup ? 'Create your studio' : 'Welcome back'}</h2>
-        <label>
-          Email
-          <input required type="email" name="email" />
-        </label>
-        <label>
-          Password
-          <input
-            required
-            name="password"
-            type="password"
-            minLength={10}
-            placeholder="At least 10 characters"
-          />
-        </label>
+      <form key={mode} className="account-form" onSubmit={submit}>
+        <h2>{sent ? 'Check your email' : title}</h2>
+        {success && (
+          <p role="status" className="account-success">
+            {success}
+          </p>
+        )}
+        {sent ? (
+          <div role="status">
+            <p>
+              {mode === 'signup'
+                ? 'If this address is available, a verification link will arrive at '
+                : 'If this address belongs to a verified account, a reset link will arrive at '}
+              <b>{email}</b>. The link expires in {mode === 'signup' ? 30 : 15} minutes.
+            </p>
+            <Delivery local={local} />
+          </div>
+        ) : (
+          <>
+            {mode === 'forgot' && (
+              <p>
+                Enter your verified studio email. We’ll send you a single-use password reset link.
+              </p>
+            )}
+            {mode === 'signup' && (
+              <p>Verify your email first, then choose a password to open your studio.</p>
+            )}
+            {mode === 'verify' && (
+              <p>Confirm your existing studio password to enable email recovery.</p>
+            )}
+            {(request || mode === 'login') && (
+              <label>
+                Email
+                <input
+                  required
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  maxLength={254}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+            )}
+            {!request && (
+              <label>
+                {newPassword ? 'New password' : 'Password'}
+                <input
+                  required
+                  name="password"
+                  type="password"
+                  autoComplete={newPassword ? 'new-password' : 'current-password'}
+                  minLength={10}
+                  maxLength={128}
+                  placeholder="At least 10 characters"
+                />
+              </label>
+            )}
+            {newPassword && (
+              <label>
+                Confirm password
+                <input
+                  required
+                  name="confirm"
+                  autoComplete="new-password"
+                  type="password"
+                  minLength={10}
+                  maxLength={128}
+                />
+              </label>
+            )}
+          </>
+        )}
         {error && (
           <div className="problem" role="alert">
             {error}
           </div>
         )}
-        <button className="primary" aria-busy={pending} disabled={pending}>
-          {pending ? 'Working…' : signup ? 'Create account' : 'Sign in'}
+        <button className="primary" disabled={pending || !!remaining} aria-busy={pending}>
+          {pending
+            ? 'Working…'
+            : sent
+              ? remaining
+                ? 'Resend in ' + remaining + 's'
+                : 'Resend email'
+              : action}
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            toggle(!signup);
-            err('');
-          }}
-        >
-          {signup ? 'Back to sign in' : 'Create account'}
-        </button>
+        <div className="between">
+          {mode === 'login' ? (
+            <>
+              <button type="button" disabled={pending} onClick={() => go('forgot')}>
+                Forgot password?
+              </button>
+              <button type="button" disabled={pending} onClick={() => go('signup')}>
+                Create account
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" disabled={pending} onClick={() => go('login')}>
+                Back to sign in
+              </button>
+              {sent && (
+                <button type="button" disabled={pending} onClick={() => go(mode)}>
+                  Change email
+                </button>
+              )}
+              {newPassword && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => go(mode === 'reset' ? 'forgot' : 'signup')}
+                >
+                  Request new link
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </form>
     </main>
+  );
+}
+function Verification({ session }: { session: Session }) {
+  const [state, set] = useState<'idle' | 'working' | 'smtp' | 'local'>('idle');
+  const [error, err] = useState('');
+  async function send() {
+    set('working');
+    err('');
+    try {
+      const response = await api('verify', {});
+      set(z.object({ mode: z.enum(['local', 'smtp']) }).parse(response).mode);
+    } catch (x) {
+      set('idle');
+      err(message(x));
+    }
+  }
+  const sent = state === 'local' || state === 'smtp';
+  useEffect(() => {
+    if (!sent) return;
+    const id = setTimeout(() => set('idle'), 60000);
+    return () => clearTimeout(id);
+  }, [sent]);
+  return (
+    <section className="verification">
+      <div className="between">
+        <div>
+          <h2>Account email</h2>
+          <p>{session.email}</p>
+        </div>
+        {session.verified ? (
+          <strong className="account-success">✓ Verified</strong>
+        ) : (
+          <button className="primary" disabled={state !== 'idle'} onClick={send}>
+            {sent ? 'Link requested' : state === 'working' ? 'Sending…' : 'Verify email'}
+          </button>
+        )}
+      </div>
+      {!session.verified && (
+        <p role="status">
+          {sent
+            ? 'Open the verification link within 30 minutes, then return here and refresh.'
+            : 'Verify this email to enable password recovery.'}
+        </p>
+      )}
+      <Delivery local={state === 'local'} />
+      {error && <p role="alert">{error}</p>}
+    </section>
   );
 }
 function Start() {
@@ -619,6 +856,7 @@ function Start() {
     }
     function changed(e: StorageEvent) {
       if (e.key === 'forma-session-change') lock();
+      if (e.key === 'forma-recheck') void check();
     }
     window.addEventListener('storage', changed);
     window.addEventListener('forma-lock', lock);
@@ -1443,6 +1681,7 @@ function Studio({ s }: { s: Session }) {
           )}
           {page === 'Studio settings' && (
             <Settings
+              session={s}
               db={db}
               update={update}
               logout={async () => {
@@ -1721,7 +1960,17 @@ function NumberSettings({ db, update }: { db: DB; update: Change }) {
     </section>
   );
 }
-function Settings({ db, update, logout }: { db: DB; update: Change; logout: () => void }) {
+function Settings({
+  db,
+  update,
+  logout,
+  session,
+}: {
+  session: Session;
+  db: DB;
+  update: Change;
+  logout: () => void;
+}) {
   const [kind, setKind] = useState<Kind>();
   return (
     <>
@@ -1729,6 +1978,7 @@ function Settings({ db, update, logout }: { db: DB; update: Change; logout: () =
         <h1>Studio settings</h1>
         <button onClick={logout}>Sign out</button>
       </div>
+      <Verification session={session} />
       <NumberSettings db={db} update={update} />
       <PaymentSettings db={db} update={update} />
       <section className="pdf-options">
@@ -2613,7 +2863,12 @@ function Editor({
   );
 }
 createRoot(document.getElementById('root')!).render(
-  <>
+  location.pathname === '/account' ? (
+    <>
+      <Feedback />
+      <Login />
+    </>
+  ) : (
     <Start />
-  </>,
+  ),
 );

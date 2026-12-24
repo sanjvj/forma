@@ -1,22 +1,38 @@
 generator client {
- provider = "prisma-client-js"
+  provider = "prisma-client-js"
 }
+
 datasource db {
- provider = "postgresql"
- url = env("DATABASE_URL")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
+
 model Designer {
- id String @id @default(uuid())
- email String @unique
- password String
- sessions Session[]
- workspace Json
- revision Int @default(0)
+  id         String    @id @default(uuid())
+  email      String    @unique
+  password   String
+  verifiedAt DateTime?
+  sessions   Session[]
+  workspace  Json
+  revision   Int       @default(0)
 }
+
 model Session {
- digest String @id
- designerId String
- designer Designer @relation(fields:[designerId], references:[id],onDelete:Cascade)
- expires DateTime
- @@index([designerId])
+  digest     String   @id
+  designerId String
+  designer   Designer @relation(fields: [designerId], references: [id], onDelete: Cascade)
+  expires    DateTime
+
+  @@index([designerId])
+}
+
+model AccountLink {
+  digest    String   @id
+  email     String
+  purpose   String
+  expires   DateTime
+  createdAt DateTime @default(now())
+
+  @@unique([email, purpose])
+  @@index([expires])
 }
