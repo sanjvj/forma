@@ -1,6 +1,8 @@
 import { it, expect } from 'vitest';
 import {
   comparison,
+  changes,
+  identify,
   move,
   discard,
   register,
@@ -133,4 +135,46 @@ it('preserves saved quotes across reordering, archive and draft discard', () => 
   q.draft = v;
   discard(d, q);
   expect(d.quotes).toHaveLength(0);
+});
+it('matches duplicate components independently of position and reverses additions', () => {
+  const d = initial(),
+    v = blank(d);
+  v.spaces = [
+    { name: 'Kitchen', items: [{ ...newLine(d), name: 'Base', unit: d.units[1], rate: 40 }] },
+  ];
+  duplicateItem(v.spaces[0], 0);
+  identify(v);
+  const next = structuredClone(v);
+  move(next.spaces[0].items, 0, 1);
+  expect(changes(v, next, d)).toEqual([]);
+  next.spaces[0].items[0].qty = 3;
+  duplicateItem(next.spaces[0], 1);
+  expect(changes(v, next, d).map((x) => x.kind)).toEqual(['Changed', 'Added']);
+  expect(
+    changes(next, v, d)
+      .map((x) => x.kind)
+      .sort(),
+  ).toEqual(['Changed', 'Removed']);
+});
+it('handles legacy rows without keys, material changes, discounts and tax', () => {
+  const d = initial(),
+    v = blank(d);
+  v.spaces = [
+    {
+      name: 'Study',
+      items: [{ ...newLine(d), key: undefined, name: 'Shelf', unit: d.units[1], rate: 200 }],
+    },
+  ];
+  const next = structuredClone(v);
+  identify(next);
+  next.spaces[0].items[0].rate = 300;
+  next.materials[0].price = 25;
+  next.discount = 10;
+  next.tax = 5;
+  expect(changes(v, next, d).map((x) => x.after?.name)).toEqual([
+    'Shelf',
+    '18 mm plywood',
+    'Discount',
+    'Tax',
+  ]);
 });

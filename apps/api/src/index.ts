@@ -102,6 +102,10 @@ app.use('/api', async (req, res) => {
   return res.json({ ok: true });
 });
 app.use(express.static('apps/web/dist'));
+app.get(
+  /^\/(dashboard|leads|customers|settings|quotations(?:\/(?:archive|new|[a-f0-9-]+\/(?:draft|v[0-9]+)))?)$/,
+  (_req, res) => res.sendFile('apps/web/dist/index.html', { root: process.cwd() }),
+);
 app.use((_req, res) => {
   res.status(404).sendFile('apps/web/dist/404.html', { root: process.cwd() });
 });

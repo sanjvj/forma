@@ -35,3 +35,7 @@ Use a fictional contact. Reload the app before starting so older tabs do not use
 5. Change status, filter the register and archive the quotation. Confirm dashboard totals exclude it, then expand Archived quotations and restore it. Discard a revision draft and verify V1 and V2 remain. Discarding a never-saved draft removes it entirely.
 6. Search a stage, contact, type, billing unit and discount method. Check Enter, Escape, Add new, and phone touch input.
 7. In the editor simulate a network loss, edit, then reconnect. Wait for Saved and reload. In a separate test load two tabs, save in one and edit the stale tab. Expect a conflict. Download the private recovery JSON before discarding local changes. The file contains the entire account workspace. There is no automatic merge or JSON import.
+
+## Routing and version review
+
+Refresh dashboard, contacts, settings, archive, a draft and V2. Confirm both Back controls return to the previous page. On a phone open Type and Stage, search, choose an entry, dismiss outside and reopen. Check Component opens a modal. Toggle the ₹5–10 lakh preset twice. Archive and restore a synthetic quote. Compare versions with a deleted component, new item, changed quantity and reordered space. Reverse the comparison. Reordering alone should show no difference. Check notification countdown and manual dismissal.

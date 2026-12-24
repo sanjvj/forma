@@ -17,7 +17,8 @@ import {
   commit,
   copyScope,
   blank,
-  comparison,
+  changes,
+  identify,
   round,
   move,
   discard,
@@ -37,13 +38,63 @@ function Dropdown(props: React.ComponentPropsWithoutRef<'select'>) {
     dlg = React.useRef<HTMLDialogElement>(null);
   const [query, set] = useState(''),
     [items, list] = useState<HTMLOptionElement[]>([]);
+  const modal = props['aria-label'] === 'component';
+  const [host, place] = useState<HTMLElement>(document.body);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const [expanded, expand] = useState(false);
+  React.useLayoutEffect(() => {
+    if (!expanded) return;
+    const box = dlg.current!,
+      control = trigger.current!;
+    if (modal) {
+      box.showModal();
+      box.querySelector('input')?.focus();
+      return;
+    }
+    const position = () => {
+      const rect = control.getBoundingClientRect();
+      const bottom = window.visualViewport
+        ? window.visualViewport.height + window.visualViewport.offsetTop
+        : innerHeight;
+      const width = Math.min(innerWidth - 24, Math.max(276, rect.width));
+      box.style.width = width + 'px';
+      box.style.left = Math.max(12, Math.min(rect.left, innerWidth - width - 12)) + 'px';
+      box.style.top = rect.bottom + 6 + 'px';
+      box.style.maxHeight = Math.max(110, bottom - rect.bottom - 18) + 'px';
+    };
+    if (control.getBoundingClientRect().bottom > innerHeight - 300)
+      control.scrollIntoView({ block: 'center' });
+    position();
+    box.showPopover();
+    if (matchMedia('(pointer:fine)').matches)
+      box.querySelector('input')?.focus({ preventScroll: true });
+    window.addEventListener('scroll', position, true);
+    window.addEventListener('resize', position);
+    visualViewport?.addEventListener('resize', position);
+    return () => {
+      window.removeEventListener('scroll', position, true);
+      window.removeEventListener('resize', position);
+      visualViewport?.removeEventListener('resize', position);
+    };
+  }, [expanded, modal]);
+  function close() {
+    const box = dlg.current;
+    if (modal) box?.close();
+    else if (box?.matches(':popover-open')) box.hidePopover();
+    expand(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
   function show() {
+    if (expanded) {
+      close();
+      return;
+    }
+    place(ref.current?.closest('dialog') || document.body);
     const el = ref.current!;
     if (el.matches(':disabled')) return;
     set('');
     list(Array.from(el.options).filter((x) => !x.disabled));
-    dlg.current?.showModal();
-    dlg.current?.querySelector('input')?.focus();
+    expand(true);
   }
   const filtered = items.filter(
     (x) => x.value === '__add' || x.text.toLowerCase().includes(query.trim().toLowerCase()),
@@ -51,91 +102,111 @@ function Dropdown(props: React.ComponentPropsWithoutRef<'select'>) {
   function choose(o: HTMLOptionElement) {
     const el = ref.current!,
       prior = el.value;
-    dlg.current?.close();
+    close();
     el.value = o.value;
     el.dispatchEvent(new Event('change', { bubbles: true }));
     if (o.value === '__add') el.value = prior;
-    el.focus({ preventScroll: true });
   }
   return (
     <>
-      <select
-        {...props}
-        ref={ref}
-        className="dropdown"
-        onPointerDown={(e) => {
-          e.preventDefault();
-          show();
-        }}
-        onKeyDown={(e) => {
-          if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+      <span className="select-wrap">
+        <select
+          {...props}
+          ref={ref}
+          className="dropdown"
+          tabIndex={'showPopover' in HTMLElement.prototype ? -1 : 0}
+          onFocus={() => {
+            if ('showPopover' in HTMLElement.prototype)
+              trigger.current?.focus({ preventScroll: true });
+          }}
+        />
+        <button
+          type="button"
+          ref={trigger}
+          className="pick-trigger"
+          aria-label={props['aria-label'] || props.name || 'Choose option'}
+          aria-haspopup="dialog"
+          aria-expanded={expanded}
+          onClick={(e) => {
             e.preventDefault();
             show();
-          }
-        }}
-      />
-      {createPortal(
-        <dialog
-          className="picker"
-          aria-label="Search choices"
-          ref={dlg}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (e.target === dlg.current) dlg.current.close();
           }}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <div>
-            <div className="between">
-              <input
-                type="search"
-                placeholder="Search options…"
-                aria-label="Search options"
-                value={query}
-                onChange={(e) => set(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const o = filtered.find((x) => x.value !== '__add');
-                    if (o) choose(o);
-                  }
-                  if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    dlg.current?.querySelector<HTMLButtonElement>('.options button')?.focus();
-                  }
-                }}
-              />
-              <button type="button" aria-label="Close choices" onClick={() => dlg.current?.close()}>
-                ×
-              </button>
-            </div>
-            <div className="options">
-              {filtered.map((x, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  aria-pressed={x.selected}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              show();
+            }
+          }}
+        />
+      </span>
+      {expanded &&
+        createPortal(
+          <dialog
+            className={modal ? 'picker' : 'picker anchored'}
+            aria-label="Search choices"
+            ref={dlg}
+            popover={modal ? undefined : 'auto'}
+            onToggle={(e) => {
+              if (!modal && e.newState === 'closed') expand(false);
+            }}
+            onClose={() => expand(false)}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (e.target === dlg.current) close();
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <div>
+              <div className="between">
+                <input
+                  type="search"
+                  placeholder="Search options…"
+                  aria-label="Search options"
+                  value={query}
+                  onChange={(e) => set(e.target.value)}
                   onKeyDown={(e) => {
-                    if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+                    if (e.key === 'Enter') {
                       e.preventDefault();
-                      const b =
-                        e.key === 'ArrowDown'
-                          ? e.currentTarget.nextElementSibling
-                          : e.currentTarget.previousElementSibling;
-                      if (b instanceof HTMLElement) b.focus();
+                      const o = filtered.find((x) => x.value !== '__add');
+                      if (o) choose(o);
+                    }
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      dlg.current?.querySelector<HTMLButtonElement>('.options button')?.focus();
                     }
                   }}
-                  onClick={() => choose(x)}
-                >
-                  {x.text}
+                />
+                <button type="button" aria-label="Close choices" onClick={close}>
+                  ×
                 </button>
-              ))}
-              {!filtered.some((x) => x.value !== '__add') && <p>No matching options</p>}
+              </div>
+              <div className="options">
+                {filtered.map((x, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-pressed={x.selected}
+                    onKeyDown={(e) => {
+                      if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+                        e.preventDefault();
+                        const b =
+                          e.key === 'ArrowDown'
+                            ? e.currentTarget.nextElementSibling
+                            : e.currentTarget.previousElementSibling;
+                        if (b instanceof HTMLElement) b.focus();
+                      }
+                    }}
+                    onClick={() => choose(x)}
+                  >
+                    {x.text}
+                  </button>
+                ))}
+                {!filtered.some((x) => x.value !== '__add') && <p>No matching options</p>}
+              </div>
             </div>
-          </div>
-        </dialog>,
-        document.body,
-      )}
+          </dialog>,
+          host,
+        )}
     </>
   );
 }
@@ -169,52 +240,72 @@ function Order({
 function Compare({ db, q }: { db: DB; q: Quote }) {
   const [a, A] = useState(0),
     [b, B] = useState(q.versions.length - 1);
-  const sides = [a, b].map((k) => comparison(q.versions[k], db));
-  const delta = round(sides[1].total - sides[0].total);
+  const sides = [a, b].map((k) => totals(q.versions[k], db).total),
+    delta = round(sides[1] - sides[0]),
+    rows = changes(q.versions[a], q.versions[b], db);
+  const signed = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + rs(Math.abs(n));
   return (
-    <div>
-      <p>
-        Change from V{a + 1} to V{b + 1}　
-        <b>
-          {delta > 0 ? '+' : delta < 0 ? '−' : ''}
-          {rs(Math.abs(delta))}
-        </b>
-      </p>
+    <div className="review">
       <div className="compare">
-        {sides.map((v, j) => (
+        {sides.map((value, j) => (
           <div key={j}>
-            <Dropdown
-              aria-label={j ? 'Second version' : 'First version'}
-              value={j ? b : a}
-              onChange={(e) => (j ? B : A)(+e.target.value)}
-            >
-              {q.versions.map((_, k) => (
-                <option key={k} value={k}>
-                  V{k + 1}
-                </option>
-              ))}
-            </Dropdown>
-            <h3>{rs(v.total)}</h3>
-            {v.rooms.map((r, i) => (
-              <article key={i}>
-                <b>
-                  {r.name} · {rs(r.total)}
-                </b>
-                {r.lines.map((l, k) => (
-                  <p className={sides[1 - j].rooms[i]?.lines[k] === l ? '' : 'diff'} key={k}>
-                    {l}
-                  </p>
+            <label>
+              {j ? 'To' : 'From'}
+              <Dropdown
+                aria-label={j ? 'Second version' : 'First version'}
+                value={j ? b : a}
+                onChange={(e) => (j ? B : A)(+e.target.value)}
+              >
+                {q.versions.map((_, k) => (
+                  <option key={k} value={k}>
+                    V{k + 1}
+                  </option>
                 ))}
-              </article>
-            ))}
-            {v.details.map((l, k) => (
-              <p className={sides[1 - j].details[k] === l ? '' : 'diff'} key={k}>
-                {l}
-              </p>
-            ))}
+              </Dropdown>
+            </label>
+            <h3>{rs(value)}</h3>
           </div>
         ))}
       </div>
+      <div className="delta between">
+        Net change <b>{signed(delta)}</b>
+      </div>
+      {!rows.length && <p>No differences in scope or pricing.</p>}
+      {['Added', 'Removed', 'Changed'].map((kind) => {
+        const group = rows.filter((r) => r.kind === kind);
+        return group.length ? (
+          <div key={kind} className={'change ' + kind}>
+            <h3>
+              {kind === 'Added' ? '+ ' : kind === 'Removed' ? '− ' : '↔ '}
+              {kind} ({group.length})
+            </h3>
+            {group.map(({ before, after }, i) => (
+              <div key={i} className="diff-row">
+                <div className="between">
+                  <b>
+                    {(after || before)?.group} / {(after || before)?.name}
+                  </b>
+                  <b>{signed(round((after?.amount ?? 0) - (before?.amount ?? 0)))}</b>
+                </div>
+                {[before, after].map(
+                  (entry, j) =>
+                    entry && (
+                      <div key={j} className={j ? 'plus' : 'minus'}>
+                        <b>
+                          {j ? '+' : '−'} V{(j ? b : a) + 1}
+                        </b>
+                        <div>
+                          {entry.group} · {entry.name} · {entry.detail}
+                        </div>
+                        <b>{rs(entry.amount)}</b>
+                      </div>
+                    ),
+                )}
+              </div>
+            ))}
+          </div>
+        ) : null;
+      })}
     </div>
   );
 }
@@ -613,22 +704,77 @@ function Studio({ s }: { s: Session }) {
     amounts = records.map((x) => x.total),
     lower = Math.min(...amounts),
     upper = Math.max(...amounts);
-  function nav(name: string) {
+  const routes: Record<string, string> = {
+    Dashboard: '/dashboard',
+    Leads: '/leads',
+    Customers: '/customers',
+    Quotation: '/quotations',
+    Archive: '/quotations/archive',
+    'Studio settings': '/settings',
+    'New quotation': '/quotations/new',
+  };
+  function route() {
+    const url = new URL(location.href),
+      path = url.pathname;
+    let name = Object.keys(routes).find((k) => routes[k] === path) || 'Dashboard';
+    const match = path.match(/^\/quotations\/([a-f0-9-]+)\/(draft|v[0-9]+)$/);
+    if (match) {
+      const q = db.quotes.find((x) => x.id === match[1] && !x.archived);
+      const n = match[2] === 'draft' ? 0 : Number(match[2].slice(1));
+      if (q && (n ? q.versions[n - 1] : q.draft)) {
+        select(q);
+        ver(n);
+        name = 'Editor';
+      } else {
+        name = 'Quotation';
+        history.replaceState(history.state, '', '/quotations');
+      }
+    }
+    if (name === 'New quotation') {
+      const id = url.searchParams.get('contact') || '';
+      setTarget(db.people.some((p) => p.id === id) ? id : '');
+      copy(
+        db.quotes.find((q) => q.id === url.searchParams.get('copy'))?.versions[
+          Number(url.searchParams.get('v')) - 1
+        ],
+      );
+    }
     go(name);
-    find('');
     setPerson(undefined);
+    find('');
+    err('');
     window.scrollTo(0, 0);
   }
+  function visit(url: string, replace = false) {
+    if (location.pathname + location.search !== url) {
+      if (replace) history.replaceState(history.state, '', url);
+      else history.pushState({ forma: true }, '', url);
+    }
+    route();
+  }
+  React.useLayoutEffect(() => {
+    if (['/', '/index.html'].includes(location.pathname))
+      history.replaceState(null, '', '/dashboard');
+    route();
+    window.addEventListener('popstate', route);
+    return () => window.removeEventListener('popstate', route);
+  }, []);
+  function nav(name: string) {
+    visit(routes[name]);
+  }
   function open(q: Quote, n = 0) {
-    select(q);
-    ver(n);
-    nav('Editor');
+    visit(
+      '/quotations/' + q.id + '/' + (n ? 'v' + n : 'draft'),
+      page === 'New quotation' || (page === 'Editor' && active === q && !q.draft && !version),
+    );
   }
   function create(id = '', v?: Scope) {
-    setTarget(id);
-    copy(v);
-    nav('New quotation');
+    visit(
+      routes['New quotation'] +
+        (id ? '?contact=' + id : v && active ? '?copy=' + active.id + '&v=' + version : ''),
+    );
   }
+  const preset = lo === 500000 && hi === 1000000;
   function make(e: React.FormEvent<HTMLFormElement>) {
     const a = fields(e);
     const q: Quote = {
@@ -805,6 +951,22 @@ function Studio({ s }: { s: Session }) {
           </section>
         )}
         <div inert={conflict}>
+          {page !== 'Dashboard' && (
+            <button
+              className="go-back"
+              onClick={() => {
+                if (history.state?.forma) history.back();
+                else
+                  nav(
+                    ['Editor', 'Archive', 'New quotation'].includes(page)
+                      ? 'Quotation'
+                      : 'Dashboard',
+                  );
+              }}
+            >
+              ← Back
+            </button>
+          )}
           {page === 'Dashboard' && (
             <>
               <div className="hero">
@@ -950,7 +1112,12 @@ function Studio({ s }: { s: Session }) {
                     name="person"
                     value={target}
                     required
-                    onChange={(e) => setTarget(e.target.value)}
+                    onChange={(e) => {
+                      setTarget(e.target.value);
+                      const u = new URL(location.href);
+                      u.searchParams.set('contact', e.target.value);
+                      history.replaceState(history.state, '', u);
+                    }}
                   >
                     <option value="">Choose a contact</option>
                     {people.map((p) => (
@@ -998,6 +1165,9 @@ function Studio({ s }: { s: Session }) {
             <>
               <div className="between">
                 <h1>Quotations</h1>
+                <button className="archive-link" onClick={() => nav('Archive')}>
+                  Archived ({db.quotes.filter((q) => q.archived).length})
+                </button>
                 <button className="primary" onClick={() => create()}>
                   ＋ New quotation
                 </button>
@@ -1056,9 +1226,11 @@ function Studio({ s }: { s: Session }) {
                   )}
                 </div>
                 <button
+                  className="preset"
+                  aria-pressed={preset}
                   onClick={() => {
-                    min(500000);
-                    max(1000000);
+                    min(preset ? undefined : 500000);
+                    max(preset ? undefined : 1000000);
                   }}
                 >
                   ₹5–10 lakh
@@ -1080,15 +1252,27 @@ function Studio({ s }: { s: Session }) {
               </section>
             </>
           )}
-          {page === 'Quotation' && (
-            <section>
-              <details>
-                <summary>
-                  Archived quotations ({db.quotes.filter((q) => q.archived).length})
-                </summary>
-                {db.quotes.filter((q) => q.archived).map(card)}
-              </details>
-            </section>
+          {page === 'Archive' && (
+            <>
+              <h1>Archived quotations</h1>
+              <section>
+                {filter}
+                {db.quotes
+                  .filter(
+                    (q) =>
+                      q.archived &&
+                      (q.name + ' ' + personOf(q).name)
+                        .toLowerCase()
+                        .includes(search.toLowerCase()),
+                  )
+                  .map(card)}
+                {!db.quotes.some(
+                  (q) =>
+                    q.archived &&
+                    (q.name + ' ' + personOf(q).name).toLowerCase().includes(search.toLowerCase()),
+                ) && <p>No archived quotations found.</p>}
+              </section>
+            </>
           )}
           {page === 'Editor' && active && (
             <Editor
@@ -1605,6 +1789,7 @@ function Editor({
       ))
     )
       return;
+    if (!empty) identify(v);
     q.draft = empty ? blank(db) : structuredClone(v);
     q.base = empty ? 0 : n;
     update();
@@ -1646,6 +1831,7 @@ function Editor({
     }
 
     try {
+      identify(v);
       commit(db, q, same);
       update('Quotation V' + (q.versions.indexOf(v) + 1) + ' saved');
       open(q, q.versions.indexOf(v) + 1);
@@ -1733,11 +1919,14 @@ function Editor({
       )}
       <div className="between">
         <div className="versions" role="group" aria-label="Quotation versions">
-          {q.draft && (
-            <button aria-pressed={!n} onClick={() => open(q)}>
-              Draft
-            </button>
-          )}
+          {q.draft &&
+            (!n ? (
+              <span className="draft-status">Draft</span>
+            ) : (
+              <button className="resume" onClick={() => open(q)}>
+                Resume draft
+              </button>
+            ))}
           {q.versions.map((_, k) => (
             <button aria-pressed={k + 1 === n} key={k} onClick={() => open(q, k + 1)}>
               V{k + 1}

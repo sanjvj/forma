@@ -23,13 +23,20 @@ export const contact = z.object({
 });
 const product = z.object({ name: str, type: str, description: str, rate: amount });
 const material = z.object({
+  key: z.uuid().optional(),
   name: str,
   details: str,
   direction: z.enum(['Upgrade', 'Cost reduction']),
   price: amount,
 });
 const unit = z.object({ name: names, basis: z.enum(['area', 'width', 'count', 'fixed']) });
-const line = product.extend({ size: str, measure: names, qty: amount, unit });
+const line = product.extend({
+  key: z.uuid().optional(),
+  size: str,
+  measure: names,
+  qty: amount,
+  unit,
+});
 const scope = z.object({
   spaces: z.array(z.object({ name: str, items: z.array(line) })),
   materials: z.array(material),
@@ -112,6 +119,7 @@ export function blank(db: DB): Scope {
 }
 export function newLine(db: DB): Line {
   return {
+    key: crypto.randomUUID(),
     name: '',
     type: '',
     description: '',
@@ -205,6 +213,7 @@ export function register(db: DB) {
 
 export function duplicateSpace(v: Scope, index: number) {
   const copy = structuredClone(v.spaces[index]);
+  copy.items.forEach((l) => (l.key = crypto.randomUUID()));
   const base = copy.name.trim() || 'Space';
   let count = 2;
   while (v.spaces.some((s) => s.name === base + ' ' + count)) count++;
@@ -212,7 +221,10 @@ export function duplicateSpace(v: Scope, index: number) {
   v.spaces.splice(index + 1, 0, copy);
 }
 export function duplicateItem(space: Scope['spaces'][number], index: number) {
-  space.items.splice(index + 1, 0, structuredClone(space.items[index]));
+  space.items.splice(index + 1, 0, {
+    ...structuredClone(space.items[index]),
+    key: crypto.randomUUID(),
+  });
 }
 
 export function move<T>(rows: T[], index: number, step: number) {
@@ -252,4 +264,68 @@ export function comparison(v: Scope, db: DB) {
       'Tax ' + v.tax + '% · ' + rs(t.tax),
     ],
   };
+}
+
+export function identify(v: Scope) {
+  for (const l of [...v.spaces.flatMap((s) => s.items), ...v.materials])
+    l.key ??= crypto.randomUUID();
+}
+type Entry = { key?: string; group: string; name: string; detail: string; amount: number };
+function entries(v: Scope, db: DB): Entry[] {
+  const t = totals(v, db);
+  return [
+    ...v.spaces.flatMap((s) =>
+      s.items.map((l) => ({
+        key: l.key,
+        group: s.name,
+        name: l.name,
+        detail: [
+          l.type,
+          l.description,
+          l.size && l.size + ' ' + l.measure,
+          'Qty ' + l.qty,
+          rs(l.rate) + ' / ' + l.unit.name,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        amount: calculate(l, db).amount,
+      })),
+    ),
+    ...v.materials.map((m) => ({
+      key: m.key,
+      group: 'Materials',
+      name: m.name,
+      detail: m.details + ' · ' + m.direction,
+      amount: m.price * (m.direction === 'Upgrade' ? 1 : -1),
+    })),
+    {
+      key: 'discount',
+      group: 'Adjustments',
+      name: 'Discount',
+      detail: String(v.discount) + v.mode,
+      amount: -t.discount,
+    },
+    { key: 'tax', group: 'Adjustments', name: 'Tax', detail: v.tax + '%', amount: t.tax },
+  ];
+}
+export function changes(left: Scope, right: Scope, db: DB) {
+  const before = entries(left, db),
+    after = entries(right, db);
+  const result: { kind: 'Added' | 'Removed' | 'Changed'; before?: Entry; after?: Entry }[] = [];
+  const same = (a: Entry, b: Entry) =>
+    a.name === b.name && a.group === b.group && a.detail === b.detail && a.amount === b.amount;
+  for (const x of before) {
+    const matches = after.filter((y) =>
+      x.key && y.key ? x.key === y.key : x.group === y.group && x.name === y.name,
+    );
+    const y = matches.find((y) => same(x, y)) || matches[0];
+    if (!y) {
+      result.push({ kind: 'Removed', before: x });
+      continue;
+    }
+    after.splice(after.indexOf(y), 1);
+    if (!same(x, y)) result.push({ kind: 'Changed', before: x, after: y });
+  }
+  for (const y of after) result.push({ kind: 'Added', after: y });
+  return result;
 }

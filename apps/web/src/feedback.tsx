@@ -17,6 +17,7 @@ export function message(x: unknown) {
   return 'The server returned an unexpected response. Please try again.';
 }
 export function Feedback() {
+  const [seq, restart] = useState(0);
   const [prompt, set] = useState<Prompt>(),
     [note, notify] = useState('');
   const ref = useRef<HTMLDialogElement>(null);
@@ -26,6 +27,7 @@ export function Feedback() {
       set((e as CustomEvent<Prompt>).detail);
     }
     function announce(e: Event) {
+      restart((n) => n + 1);
       notify((e as CustomEvent<string>).detail);
       clearTimeout(timer);
       timer = window.setTimeout(() => notify(''), 3400);
@@ -108,7 +110,7 @@ export function Feedback() {
         </dialog>
       )}
       {note && (
-        <div className="toast" role="status">
+        <div key={seq} className="toast" role="status">
           <i>✓</i>
           {note}
           <button aria-label="Dismiss notification" onClick={() => notify('')}>
@@ -128,7 +130,9 @@ export function Menu({
   page: string;
   nav: (p: string) => void;
 }) {
-  const index = pages.indexOf(['Editor', 'New quotation'].includes(page) ? 'Quotation' : page);
+  const index = pages.indexOf(
+    ['Editor', 'New quotation', 'Archive'].includes(page) ? 'Quotation' : page,
+  );
   const paths = [
     'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
     'M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 21v-2q0-5 8-5 3 0 4 1M19 14v7m-3.5-3.5h7',
