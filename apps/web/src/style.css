@@ -1798,48 +1798,58 @@ button.hold-button {
 }
 .account-form {
   display: grid;
-  gap: 16px;
+  gap: 14px;
 }
 .account-form > label,
 .account-form > button,
 .account-form h2,
 .account-form p,
-.verification p {
+.studio-profile p {
   margin: 0;
 }
 .account-form label {
   display: grid;
   gap: 6px;
 }
-.account-form .between button {
+.auth-switch {
+  text-align: center;
+  color: var(--color-muted);
+}
+.auth-switch button {
   background: none;
   box-shadow: none;
   border: 0;
   padding: 0 3px;
   color: var(--color-moss);
 }
-.account-form p,
-.verification p {
-  overflow-wrap: anywhere;
-}
-.account-success,
-.mail-preview {
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: var(--color-mist);
-  color: var(--color-pine);
-}
-.account-form .mail-preview,
-.verification .mail-preview {
-  margin-top: 12px;
+.account-tip {
   font-size: 13px;
 }
-.account-form button:disabled,
-.verification button:disabled {
-  opacity: 0.65;
+.studio-profile form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 14px;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+.studio-profile label {
+  margin: 0;
+}
+.studio-profile p,
+.studio-profile strong {
+  overflow-wrap: anywhere;
+}
+.studio-profile .field-error {
+  grid-column: 1/-1;
 }
 @media (max-width: 760px) {
-  .account-form input {
+  .studio-profile form {
+    grid-template-columns: 1fr;
+  }
+  .account-form input,
+  .studio-profile input {
     font-size: 16px;
   }
   .login:has(.account-form) {

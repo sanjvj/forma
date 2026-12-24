@@ -11,6 +11,8 @@ model Designer {
   id         String    @id @default(uuid())
   email      String    @unique
   password   String
+  name       String?
+  mobile     String?
   verifiedAt DateTime?
   sessions   Session[]
   workspace  Json

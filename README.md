@@ -46,7 +46,9 @@ Use Node.js 20.19.4, pnpm 9.15.9 and PostgreSQL 16 to match the tested developme
    pnpm start
    ```
 
-4. Open [Forma on localhost](http://127.0.0.1:4317) and choose **Create account**. Request a verification link for a fictional address. Without SMTP, open the latest matching message in `.local/outbox` and follow the link to set a unique password of 10–128 characters. The server listens only on this computer. Rebuild and restart after code changes.
+4. Open [Forma on localhost](http://127.0.0.1:4317) and choose **Create account**. Enter a name, mobile number, email and password (10–128 characters). Signup opens the dashboard immediately. Existing users can complete their profile in Studio settings. Password recovery is paused.
+
+For the free hosted pilot, follow [Neon and Render setup](docs/DEPLOYMENT.md).
 
 ## Try a quotation
 
@@ -81,7 +83,7 @@ The automated suite covers shared business rules. Browser and account-isolation 
 
 - The server stores a revision-checked JSON workspace per designer. Concurrent edits can conflict. Wait for saves and avoid editing the same workspace in multiple tabs.
 - Pricing conventions, sample materials and client document formatting still need studio validation.
-- Account verification and password recovery use [transactional email](docs/DEPLOYMENT.md). Live mail delivery, Gmail and WhatsApp quotation sharing and hosted deployment are pending.
+- Email verification and password recovery are paused. Quotation sharing through Gmail and WhatsApp remains pending.
 - Review server-side validation, backups and the [security checklist](docs/SECURITY.md) before using real client information or exposing the service publicly.
 
 ## Project documentation

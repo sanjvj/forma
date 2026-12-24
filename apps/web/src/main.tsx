@@ -1,3 +1,4 @@
+import { profile, greeting } from '../../../packages/shared/src/profile.js';
 import { Feedback, Menu, ask, message, toast } from './feedback.js';
 import { createPortal } from 'react-dom';
 import React, { useEffect, useState } from 'react';
@@ -493,7 +494,8 @@ function SpaceTitle({
 }
 
 const schema = snapshot.extend({
-  verified: z.boolean().optional(),
+  name: z.string().nullish(),
+  mobile: z.string().nullish(),
   email: z.email(),
   account: z.uuid(),
 });
@@ -526,126 +528,10 @@ function notifyAccountChange() {
     /* session checks also run on focus */
   }
 }
-type Mode = 'login' | 'signup' | 'forgot' | 'reset' | 'verify' | 'activate';
-const link =
-  location.pathname === '/account'
-    ? location.hash.match(/^#(signup|reset|verify)=([a-f0-9]{64})$/)
-    : null;
-if (location.pathname === '/account') {
-  if (location.hash) history.replaceState(null, '', '/account');
-  // Following a second email link in this tab changes only the fragment.
-  window.addEventListener('hashchange', () => {
-    if (location.hash) location.reload();
-  });
-}
-
-function Delivery({ local }: { local: boolean }) {
-  return local ? (
-    <p className="mail-preview">
-      Local testing · No email was sent. Eligible links are saved in the private .local/outbox
-      folder.
-    </p>
-  ) : null;
-}
 function Login() {
-  const [mode, change] = useState<Mode>(
-    link?.[1] === 'reset'
-      ? 'reset'
-      : link?.[1] === 'verify'
-        ? 'verify'
-        : link
-          ? 'activate'
-          : 'login',
-  );
-  const [email, setEmail] = useState('');
-  const [error, err] = useState(
-    location.pathname === '/account' && !link
-      ? 'This link is incomplete. Open the link in your latest email.'
-      : '',
-  );
+  const [signup, toggle] = useState(false);
   const [pending, busy] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [local, setLocal] = useState(false);
-  const [success, setSuccess] = useState('');
-  const [remaining, count] = useState(0);
-  useEffect(() => {
-    if (!remaining) return;
-    const timer = setTimeout(() => count(remaining - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [remaining]);
-  const request = mode === 'signup' || mode === 'forgot';
-  const newPassword = mode === 'activate' || mode === 'reset';
-  function go(next: Mode) {
-    change(next);
-    err('');
-    setSent(false);
-    setSuccess('');
-    count(0);
-  }
-  const title = {
-    login: 'Welcome back',
-    signup: 'Create your studio',
-    forgot: 'Forgot password?',
-    reset: 'Choose a new password',
-    activate: 'Set your password',
-    verify: 'Verify your email',
-  }[mode];
-  const action = {
-    login: 'Sign in',
-    signup: 'Send verification link',
-    forgot: 'Send reset link',
-    reset: 'Reset password',
-    activate: 'Verify and create account',
-    verify: 'Verify email',
-  }[mode];
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (pending) return;
-    const data = new FormData(e.currentTarget);
-    const password = data.get('password');
-    if (newPassword && password !== data.get('confirm')) {
-      err('Passwords do not match. Re-enter the same password in both fields.');
-      return;
-    }
-    err('');
-    busy(true);
-    try {
-      if (request) {
-        const response = await api(mode, { email: email.trim() });
-        setLocal(z.object({ mode: z.string() }).parse(response).mode === 'local');
-        setSent(true);
-        count(60);
-      } else if (mode === 'login') {
-        await api('login', { email: email.trim(), password });
-        notifyAccountChange();
-        if (location.pathname === '/account') location.replace('/dashboard');
-        else location.reload();
-      } else {
-        await api('complete', { token: link?.[2], purpose: link?.[1], password });
-        if (mode === 'verify') {
-          location.replace('/settings');
-          return;
-        }
-        if (mode === 'reset') {
-          try {
-            localStorage.setItem('forma-recheck', crypto.randomUUID());
-          } catch {
-            /* Recheck on focus. */
-          }
-        }
-        go('login');
-        setSuccess(
-          mode === 'reset'
-            ? 'Password updated. All previous sessions have ended. Sign in again.'
-            : 'Email verified. Your studio is ready. Sign in to continue.',
-        );
-      }
-    } catch (x) {
-      err(message(x));
-    } finally {
-      busy(false);
-    }
-  }
+  const [error, err] = useState('');
   return (
     <main className="login">
       <div className="hero">
@@ -653,174 +539,198 @@ function Login() {
         <h1>Room by room.</h1>
         <p>One place for your clients and quotations.</p>
       </div>
-      <form key={mode} className="account-form" onSubmit={submit}>
-        <h2>{sent ? 'Check your email' : title}</h2>
-        {success && (
-          <p role="status" className="account-success">
-            {success}
+      <form
+        key={String(signup)}
+        className="account-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (pending) return;
+          const data = Object.fromEntries(new FormData(e.currentTarget));
+          if (signup) {
+            const result = profile.safeParse(data);
+            if (!result.success) return err(result.error.issues[0].message);
+          }
+          err('');
+          busy(true);
+          try {
+            await api(signup ? 'signup' : 'login', data);
+            notifyAccountChange();
+            if (signup) location.replace('/dashboard');
+            else location.reload();
+          } catch (x) {
+            err(message(x));
+            busy(false);
+          }
+        }}
+      >
+        <h2>{signup ? 'Create your studio' : 'Welcome back'}</h2>
+        {signup && <ProfileFields />}
+        <label>
+          Email
+          <input
+            required
+            type="email"
+            name="email"
+            autoComplete="email"
+            maxLength={254}
+            placeholder="you@example.com"
+          />
+        </label>
+        <label>
+          Password
+          <input
+            required
+            name="password"
+            type="password"
+            minLength={10}
+            maxLength={128}
+            autoComplete={signup ? 'new-password' : 'current-password'}
+            placeholder="At least 10 characters"
+          />
+        </label>
+        {signup && (
+          <p className="account-tip">
+            Keep your password safe. Password recovery isn’t available yet.
           </p>
         )}
-        {sent ? (
-          <div role="status">
-            <p>
-              {mode === 'signup'
-                ? 'If this address is available, a verification link will arrive at '
-                : 'If this address belongs to a verified account, a reset link will arrive at '}
-              <b>{email}</b>. The link expires in {mode === 'signup' ? 30 : 15} minutes.
-            </p>
-            <Delivery local={local} />
-          </div>
-        ) : (
-          <>
-            {mode === 'forgot' && (
-              <p>
-                Enter your verified studio email. We’ll send you a single-use password reset link.
-              </p>
-            )}
-            {mode === 'signup' && (
-              <p>Verify your email first, then choose a password to open your studio.</p>
-            )}
-            {mode === 'verify' && (
-              <p>Confirm your existing studio password to enable email recovery.</p>
-            )}
-            {(request || mode === 'login') && (
-              <label>
-                Email
-                <input
-                  required
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  maxLength={254}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-            )}
-            {!request && (
-              <label>
-                {newPassword ? 'New password' : 'Password'}
-                <input
-                  required
-                  name="password"
-                  type="password"
-                  autoComplete={newPassword ? 'new-password' : 'current-password'}
-                  minLength={10}
-                  maxLength={128}
-                  placeholder="At least 10 characters"
-                />
-              </label>
-            )}
-            {newPassword && (
-              <label>
-                Confirm password
-                <input
-                  required
-                  name="confirm"
-                  autoComplete="new-password"
-                  type="password"
-                  minLength={10}
-                  maxLength={128}
-                />
-              </label>
-            )}
-          </>
-        )}
         {error && (
-          <div className="problem" role="alert">
+          <div role="alert" className="problem">
             {error}
           </div>
         )}
-        <button className="primary" disabled={pending || !!remaining} aria-busy={pending}>
-          {pending
-            ? 'Working…'
-            : sent
-              ? remaining
-                ? 'Resend in ' + remaining + 's'
-                : 'Resend email'
-              : action}
+        <button className="primary" disabled={pending} aria-busy={pending}>
+          {pending ? 'Working…' : signup ? 'Create account' : 'Sign in'}
         </button>
-        <div className="between">
-          {mode === 'login' ? (
-            <>
-              <button type="button" disabled={pending} onClick={() => go('forgot')}>
-                Forgot password?
-              </button>
-              <button type="button" disabled={pending} onClick={() => go('signup')}>
-                Create account
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" disabled={pending} onClick={() => go('login')}>
-                Back to sign in
-              </button>
-              {sent && (
-                <button type="button" disabled={pending} onClick={() => go(mode)}>
-                  Change email
-                </button>
-              )}
-              {newPassword && (
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => go(mode === 'reset' ? 'forgot' : 'signup')}
-                >
-                  Request new link
-                </button>
-              )}
-            </>
-          )}
+        <div className="auth-switch">
+          {signup ? 'Already have an account?' : 'New to Forma?'}{' '}
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              err('');
+              toggle(!signup);
+            }}
+          >
+            {signup ? 'Sign in' : 'Create account'}
+          </button>
         </div>
       </form>
     </main>
   );
 }
-function Verification({ session }: { session: Session }) {
-  const [state, set] = useState<'idle' | 'working' | 'smtp' | 'local'>('idle');
-  const [error, err] = useState('');
-  async function send() {
-    set('working');
-    err('');
-    try {
-      const response = await api('verify', {});
-      set(z.object({ mode: z.enum(['local', 'smtp']) }).parse(response).mode);
-    } catch (x) {
-      set('idle');
-      err(message(x));
-    }
-  }
-  const sent = state === 'local' || state === 'smtp';
-  useEffect(() => {
-    if (!sent) return;
-    const id = setTimeout(() => set('idle'), 60000);
-    return () => clearTimeout(id);
-  }, [sent]);
+function ProfileFields({ session }: { session?: Session }) {
   return (
-    <section className="verification">
+    <>
+      <label>
+        Full name
+        <input
+          name="name"
+          required
+          maxLength={100}
+          autoComplete="name"
+          placeholder="Your full name"
+          defaultValue={session?.name ?? ''}
+        />
+      </label>
+      <label>
+        Mobile number
+        <input
+          type="tel"
+          name="mobile"
+          required
+          autoComplete="tel"
+          maxLength={25}
+          placeholder="Enter mobile number"
+          defaultValue={session?.mobile ?? ''}
+        />
+      </label>
+    </>
+  );
+}
+function AccountProfile({ session }: { session: Session }) {
+  const [editing, edit] = useState(!session.name);
+  const [error, err] = useState('');
+  const [saving, busy] = useState(false);
+  return (
+    <section className="studio-profile">
       <div className="between">
-        <div>
-          <h2>Account email</h2>
-          <p>{session.email}</p>
-        </div>
-        {session.verified ? (
-          <strong className="account-success">✓ Verified</strong>
-        ) : (
-          <button className="primary" disabled={state !== 'idle'} onClick={send}>
-            {sent ? 'Link requested' : state === 'working' ? 'Sending…' : 'Verify email'}
-          </button>
-        )}
+        <h2>Your profile</h2>
+        {!editing && <button onClick={() => edit(true)}>Edit profile</button>}
       </div>
-      {!session.verified && (
-        <p role="status">
-          {sent
-            ? 'Open the verification link within 30 minutes, then return here and refresh.'
-            : 'Verify this email to enable password recovery.'}
-        </p>
+      <p>{session.email}</p>
+      {editing ? (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (saving) return;
+            const data = profile.safeParse(fields(e));
+            if (!data.success) return err(data.error.issues[0].message);
+            busy(true);
+            err('');
+            try {
+              const saved = profile.parse(
+                await api('profile', { ...data.data, account: session.account }),
+              );
+              Object.assign(session, saved);
+              edit(false);
+              toast('Profile updated');
+            } catch (x) {
+              err(message(x));
+            } finally {
+              busy(false);
+            }
+          }}
+        >
+          <ProfileFields session={session} />
+          <div className="actions">
+            {session.name && (
+              <button
+                disabled={saving}
+                type="button"
+                onClick={() => {
+                  edit(false);
+                  err('');
+                }}
+              >
+                Cancel
+              </button>
+            )}
+            <button className="primary" aria-busy={saving} disabled={saving}>
+              {saving ? 'Saving…' : 'Save profile'}
+            </button>
+          </div>
+          {error && (
+            <p className="field-error" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+      ) : (
+        <strong>
+          {session.name} · {session.mobile}
+        </strong>
       )}
-      <Delivery local={state === 'local'} />
-      {error && <p role="alert">{error}</p>}
     </section>
+  );
+}
+function Welcome({ name }: { name: Session['name'] }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const refresh = () => setNow(new Date());
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+  return (
+    <>
+      <small>
+        {now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
+      </small>
+      <h1>{greeting(name, now)}</h1>
+    </>
   );
 }
 function Start() {
@@ -1358,8 +1268,7 @@ function Studio({ s }: { s: Session }) {
           {page === 'Dashboard' && (
             <>
               <div className="hero">
-                <small>YOUR WORKSPACE</small>
-                <h1>Studio overview</h1>
+                <Welcome name={s.name} />
                 <button className="primary" onClick={() => create()}>
                   ＋ New quotation
                 </button>
@@ -2081,7 +1990,7 @@ function Settings({
         <h1>Studio settings</h1>
         <button onClick={logout}>Sign out</button>
       </div>
-      <Verification session={session} />
+      <AccountProfile session={session} />
       <NumberSettings db={db} update={update} status={status} />
       <PaymentSettings db={db} update={update} status={status} />
       <TermsSettings db={db} update={update} status={status} />
@@ -2975,13 +2884,4 @@ function Editor({
     </>
   );
 }
-createRoot(document.getElementById('root')!).render(
-  location.pathname === '/account' ? (
-    <>
-      <Feedback />
-      <Login />
-    </>
-  ) : (
-    <Start />
-  ),
-);
+createRoot(document.getElementById('root')!).render(<Start />);
