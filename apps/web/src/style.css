@@ -829,3 +829,52 @@ progress::-moz-progress-bar {
     padding-top: 14px;
   }
 }
+.space-total {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 10px 17px;
+  background: var(--color-pine);
+  color: white;
+  border-radius: 12px;
+  font: 500 13px system-ui;
+}
+.space-total b {
+  font: 23px Georgia;
+  overflow-wrap: anywhere;
+}
+.ledger .deduction {
+  color: var(--color-moss);
+  font-weight: 650;
+}
+.line-actions {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.line-actions button {
+  padding: 0;
+  display: grid;
+  place-items: center;
+  min-height: 35px;
+  width: 35px;
+  border-radius: 50%;
+}
+fieldset:disabled .line-actions {
+  display: none;
+}
+@media (max-width: 760px) {
+  .space-total {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .line-actions button {
+    width: 44px;
+    min-height: 44px;
+  }
+  .line-actions {
+    justify-self: end;
+  }
+}

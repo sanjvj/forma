@@ -197,3 +197,15 @@ export function register(db: DB) {
     return v ? [{ q, date: v.date, total: totals(v, db).total }] : [];
   });
 }
+
+export function duplicateSpace(v: Scope, index: number) {
+  const copy = structuredClone(v.spaces[index]);
+  const base = copy.name.trim() || 'Space';
+  let count = 2;
+  while (v.spaces.some((s) => s.name === base + ' ' + count)) count++;
+  copy.name = base + ' ' + count;
+  v.spaces.splice(index + 1, 0, copy);
+}
+export function duplicateItem(space: Scope['spaces'][number], index: number) {
+  space.items.splice(index + 1, 0, structuredClone(space.items[index]));
+}

@@ -15,6 +15,8 @@ import {
   commit,
   copyScope,
   blank,
+  duplicateSpace,
+  duplicateItem,
   newLine,
   convert,
   totals,
@@ -1043,7 +1045,19 @@ function Settings({ db, update, logout }: { db: DB; update: Change; logout: () =
     </>
   );
 }
-function Item({ l, db, update, remove }: { l: Line; db: DB; update: Change; remove: Change }) {
+function Item({
+  l,
+  db,
+  update,
+  remove,
+  duplicate,
+}: {
+  duplicate: Change;
+  l: Line;
+  db: DB;
+  update: Change;
+  remove: Change;
+}) {
   const [kind, setKind] = useState<Kind>();
   const c = calculate(l, db);
   function choice(k: 'component' | 'type' | 'unit' | 'measure', value: string, a: string[]) {
@@ -1151,9 +1165,24 @@ function Item({ l, db, update, remove }: { l: Line; db: DB; update: Change; remo
       <label>
         Amount<output>{c.valid ? rs(c.amount) : 'Incomplete'}</output>
       </label>
-      <button aria-label="Remove component" onClick={remove}>
-        ×
-      </button>
+      <div className="line-actions">
+        <button title="Duplicate component" aria-label="Duplicate component" onClick={duplicate}>
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            fill="none"
+          >
+            <rect x="8" y="8" width="13" height="13" rx="3" />
+            <path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2" />
+          </svg>
+        </button>
+        <button aria-label="Remove component" onClick={remove}>
+          ×
+        </button>
+      </div>
       {kind && (
         <ChoiceForm
           key={kind}
@@ -1278,17 +1307,27 @@ function Editor({
                 locked={!!n}
               />
               {!n && (
-                <button
-                  className="remove-space"
-                  onClick={() => {
-                    if (confirm('Remove this space and its items?')) {
-                      v.spaces.splice(i, 1);
+                <div className="actions">
+                  <button
+                    onClick={() => {
+                      duplicateSpace(v, i);
                       update();
-                    }
-                  }}
-                >
-                  Remove space
-                </button>
+                    }}
+                  >
+                    Duplicate space
+                  </button>
+                  <button
+                    className="remove-space"
+                    onClick={() => {
+                      if (confirm('Remove this space and its items?')) {
+                        v.spaces.splice(i, 1);
+                        update();
+                      }
+                    }}
+                  >
+                    Remove space
+                  </button>
+                </div>
               )}
             </div>
             {space.items.map((l, j) => (
@@ -1297,6 +1336,10 @@ function Editor({
                 l={l}
                 db={db}
                 update={update}
+                duplicate={() => {
+                  duplicateItem(space, j);
+                  update();
+                }}
                 remove={() => {
                   space.items.splice(j, 1);
                   update();
@@ -1319,7 +1362,9 @@ function Editor({
                   ＋ Add item
                 </button>
               )}
-              <b>Space subtotal　{rs(t.rooms[i])}</b>
+              <div className="space-total">
+                Space subtotal <b>{rs(t.rooms[i])}</b>
+              </div>
             </div>
           </section>
         ))}
@@ -1385,9 +1430,10 @@ function Editor({
               ].map((label, i) => (
                 <div className="between" key={label}>
                   {label}
-                  <b>
-                    {i === 3 && t.discount > 0 ? '− ' : ''}
-                    {rs([t.base, t.materials, t.subtotal, t.discount, t.taxable, t.tax][i])}
+                  <b className={i === 3 ? 'deduction' : ''}>
+                    {i === 3
+                      ? (t.discount > 0 ? '−' : '') + rs(Math.abs(t.discount))
+                      : rs([t.base, t.materials, t.subtotal, 0, t.taxable, t.tax][i])}
                   </b>
                 </div>
               ))}
