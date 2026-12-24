@@ -1,8 +1,12 @@
-# Forma
+# Forma · Interior design CRM
+
+[Open Forma](https://forma-studio-pni4.onrender.com/) · [Try a quotation](#try-a-quotation) · [Run locally](#run-locally) · [Deployment guide](docs/DEPLOYMENT.md)
 
 **Room-by-room quotations for independent interior designers.** Forma helps a designer take an enquiry, estimate work against a budget, revise the proposal with the client and download a PDF. It keeps contacts, studio rates and quotation versions together in a private workspace for each account.
 
-**Status** · Local development pilot. Forma is a working name. Use fictional client records and verify the sample rates before evaluating a proposal.
+**Live pilot** · Create a free account with your name, mobile number, email and password. Use fictional client details while evaluating the app. The first visit after inactivity can take about a minute on Render’s free plan.
+
+Built with TypeScript, React, Express, Prisma and PostgreSQL. The hosted pilot runs on Render and Neon.
 
 ![Quotation summary with material adjustments, project budget, discount, tax and final amount](docs/screenshots/quotation-total.png)
 
@@ -19,12 +23,12 @@ A client might approve the kitchen, change the wardrobe finish and then ask to r
 | Quotation editor | Add and rename rooms, enter components inline, calculate area from mm or ft, and price by area, running width, quantity or lump sum. |
 | Pricing | Apply upgrades or cost reductions, percentage or fixed discounts and tax. Track the total against the project budget. |
 | Revisions | Autosave work in progress, edit an existing version, branch from any version, start blank or copy a quote to another customer with optional discount and tax. |
-| Studio settings | Maintain component prices, types, units and material defaults. Override a rate on a quote without changing the catalogue. |
-| Client documents | Download a saved version as a PDF with room details and the final breakdown. Includes room subtotals and separate pricing, payment, materials and terms pages. |
+| Studio settings | Set automatic quotation numbers, payment milestones, terms, component prices, units and material defaults. Override a rate on a quote without changing the catalogue. |
+| Client documents | Download a saved version as a PDF with room details and the final breakdown. Pricing, GST-inclusive payment schedules, material specifications and terms have separate pages. Internal notes stay in the studio. |
 
 ## Run locally
 
-Use Node.js 20.19.4, pnpm 9.15.9 and PostgreSQL 16 to match the tested development setup. Start PostgreSQL and create an empty database owned by a dedicated development user with permission to apply migrations.
+Use Node.js 24.13.0, pnpm 9.15.9 and PostgreSQL 16 to match the tested development setup. Start PostgreSQL and create an empty database owned by a dedicated development user with permission to apply migrations.
 
 1. Clone and install the workspace.
 
@@ -46,7 +50,7 @@ Use Node.js 20.19.4, pnpm 9.15.9 and PostgreSQL 16 to match the tested developme
    pnpm start
    ```
 
-4. Open [Forma on localhost](http://127.0.0.1:4317) and choose **Create account**. Enter a name, mobile number, email and password (10–128 characters). Signup opens the dashboard immediately. Existing users can complete their profile in Studio settings. Password recovery is paused.
+4. Open [Forma on localhost](http://127.0.0.1:4317) and choose **Create account**. Enter a name, mobile number, email and password (10–128 characters), then confirm the password. Signup opens the dashboard immediately. Existing users can complete their profile in Studio settings. Password recovery is paused.
 
 For the free hosted pilot, follow [Neon and Render setup](docs/DEPLOYMENT.md).
 
@@ -57,6 +61,12 @@ For the free hosted pilot, follow [Neon and Render setup](docs/DEPLOYMENT.md).
 3. Change the unit price, add a material upgrade and inspect the breakdown. Save V1. Check that the lead is now a customer.
 4. Edit V1 and save as V2. Reopen V1 and save another change as V3. V2 remains unchanged. **Save changes to V1** instead replaces V1 in place.
 5. Choose **Save as PDF** on a saved version. Wait for **Saved** before closing the tab.
+
+## How revisions work
+
+The first save assigns a number such as `FRM-2026-001`. Each revision keeps that number. Compare versions to see which items changed and how much the total moved. The next project receives `FRM-2026-002`.
+
+Studio payment terms and conditions apply when you export a PDF, including an older revision. Keep a copy of each PDF you send to a client.
 
 ## Engineering guide
 
@@ -84,7 +94,7 @@ The automated suite covers shared business rules. Browser and account-isolation 
 - The server stores a revision-checked JSON workspace per designer. Concurrent edits can conflict. Wait for saves and avoid editing the same workspace in multiple tabs.
 - Pricing conventions, sample materials and client document formatting still need studio validation.
 - Email verification and password recovery are paused. Quotation sharing through Gmail and WhatsApp remains pending.
-- Review server-side validation, backups and the [security checklist](docs/SECURITY.md) before using real client information or exposing the service publicly.
+- Review server-side validation, backups and the [security checklist](docs/SECURITY.md) before using real client information in the hosted pilot.
 
 ## Project documentation
 
