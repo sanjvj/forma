@@ -1,0 +1,1 @@
+ALTER TABLE "Designer" ADD COLUMN "name" TEXT, ADD COLUMN "mobile" TEXT;

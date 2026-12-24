@@ -37,3 +37,7 @@ Run pnpm typecheck, pnpm lint, pnpm test, pnpm build and pnpm audit. For browser
 ## Local recovery follow-up
 
 The [backup drill](BACKUPS.md) now covers isolated PostgreSQL restore, retained row hashes, excluded login state and damaged archive rejection. Production release still requires independent storage, key escrow, a cross-host recovery exercise and operational alerts.
+
+## Direct signup pilot
+
+Verification and recovery endpoints are disabled. Treat every new email and mobile number as unverified. Review existing accounts for email ownership before re-enabling recovery. The Render configuration expects a trusted final proxy hop. Confirm client address behavior on the deployed service and add edge protection before broad public use. The local backup timer does not cover Neon.

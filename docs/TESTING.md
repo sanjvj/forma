@@ -40,9 +40,9 @@ Use a fictional contact. Reload the app before starting so older tabs do not use
 
 Refresh dashboard, contacts, settings, archive, a draft and V2. Confirm both Back controls return to the previous page. On a phone open Type and Stage, search, choose an entry, dismiss outside and reopen. Check Component opens a modal. Toggle the ₹5–10 lakh preset twice. Archive and restore a synthetic quote. Compare versions with a deleted component, new item, changed quantity and reordered space. Reverse the comparison. Reordering alone should show no difference. Check notification countdown and manual dismissal.
 
-## Account email acceptance
+## Direct signup acceptance
 
-Use a development database with SMTP_HOST unset and a fictional address. Create an account on a phone-sized viewport, open the local message and confirm matching passwords. Sign in and check the verified badge. Request a reset in another browser. Confirm that a partial password mismatch leaves the link usable, a completed reset revokes previous sessions, a second use fails, and the replacement password preserves the workspace. Existing unverified owners should be able to sign in and verify via settings with their current password. Confirm no message is created for an unknown reset address.
+Create a fictional studio from a phone-sized screen. Confirm blank names and invalid mobile numbers show actionable errors and that a valid signup opens a new dashboard with the first name. No email or SMTP configuration is required. Edit the profile, refresh and sign in again. A previously registered account should still work without profile fields. Check the greeting in morning, afternoon, evening and late-night time zones. Verify production startup with Render variables on an empty test database and no email credentials.
 
 ## Studio settings regression
 

@@ -3,23 +3,21 @@ import express from 'express';
 import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
-import {
-  derive,
-  matches,
-  digest,
-  requestLink,
-  finishLink,
-  completion,
-  address,
-  password,
-} from './accounts.js';
-import { deliveryMode } from './mail.js';
-import { snapshot, totals } from '../../../packages/shared/src/domain.js';
+import { derive, matches, digest, address, password } from './credentials.js';
+import { profile } from '../../../packages/shared/src/profile.js';
+import { snapshot, totals, initial } from '../../../packages/shared/src/domain.js';
 const db = new PrismaClient(),
   app = express(),
   port = Number(process.env.PORT || 4317);
 const production = process.env.NODE_ENV === 'production';
-const origins = allowedOrigins(production, port, process.env.ORIGIN);
+const render = process.env.RENDER === 'true';
+const origins = allowedOrigins(
+  production,
+  port,
+  process.env.ORIGIN || (render ? process.env.RENDER_EXTERNAL_URL : undefined),
+);
+if (render) app.set('trust proxy', 1);
+app.get('/healthz', (_req, res) => res.status(200).json({ ok: true }));
 const credentials = z.object({ email: address, password });
 const cookie = (s: string, seconds: number) =>
   'forma=' +
@@ -45,10 +43,7 @@ app.use('/api', (req, res, next) => {
   }
   next();
 });
-app.use(
-  ['/api/signup', '/api/forgot', '/api/complete', '/api/verify', '/api/login'],
-  express.json({ limit: '4kb' }),
-);
+app.use(['/api/signup', '/api/login', '/api/profile'], express.json({ limit: '4kb' }));
 app.use('/api/workspace', express.json({ limit: '3mb' }));
 const hits = new Map<string, number>();
 setInterval(() => hits.clear(), 60000).unref();
@@ -56,74 +51,55 @@ app.use('/api', async (req, res) => {
   const fail = (status: number, error: string) => res.status(status).json({ error });
   const token = sessionToken(req.headers.cookie);
   const key = token ? digest(token) : '';
-  if (
-    req.method === 'POST' &&
-    ['/signup', '/login', '/forgot', '/complete', '/verify'].includes(req.path)
-  ) {
+  if (req.method === 'POST' && ['/signup', '/login'].includes(req.path)) {
     const ip = req.ip || '';
     hits.set(ip, (hits.get(ip) || 0) + 1);
     if ((hits.get(ip) || 0) > 12) return fail(429, 'Try again in a minute.');
-    const origin = process.env.ORIGIN || req.get('origin') || 'http://127.0.0.1:' + port;
-    if (req.path === '/signup' || req.path === '/forgot') {
-      const data = z.object({ email: address }).safeParse(req.body);
-      if (!data.success) return fail(400, 'Enter a valid email address.');
-      // Return the same acknowledgement regardless of account status or mail latency.
-      void requestLink(
-        db,
-        data.data.email,
-        req.path === '/signup' ? 'signup' : 'reset',
-        origin,
-      ).catch(() => console.error('Account email delivery failed.'));
-      return res.status(202).json({ mode: deliveryMode });
-    }
-    if (req.path === '/complete') {
-      const input = completion.safeParse(req.body);
-      if (!input.success)
-        return fail(400, 'Check the email link and enter a password of 10–128 characters.');
-      const result = await finishLink(db, input.data);
-      if (result === 'busy') return fail(503, 'Try again shortly.');
-      if (result === 'password')
-        return fail(400, 'Enter the current password for the account being verified.');
-      if (result !== 'ok')
-        return fail(400, 'This link is invalid, expired or already used. Request a new email.');
-      return res.json({ ok: true });
-    }
-    if (req.path === '/login') {
-      const data = credentials.safeParse(req.body);
-      if (!data.success)
-        return fail(400, 'Enter a valid email and a password of 10–128 characters.');
-      const { email, password } = data.data;
-      const user = await db.designer.findUnique({
-        where: { email },
-        select: { id: true, password: true },
-      });
-      const result = await derive(password, user?.password);
-      if (!result) return fail(503, 'Sign-in is busy. Try again shortly.');
-      if (!user || !matches(user.password, result))
-        return fail(401, 'Incorrect email or password.');
-      const raw = randomBytes(32).toString('hex');
-      const issued = await db.$transaction(async (tx) => {
-        // Serialize session issuance with password changes.
+    const data = credentials.safeParse(req.body);
+    if (!data.success) return fail(400, 'Enter a valid email and a password of 10–128 characters.');
+    const { email, password } = data.data;
+    const signup = req.path === '/signup';
+    const details = profile.safeParse(req.body);
+    if (signup && !details.success) return fail(400, details.error.issues[0].message);
+    const user = signup
+      ? null
+      : await db.designer.findUnique({ where: { email }, select: { id: true, password: true } });
+    const result = await derive(password, user?.password);
+    if (!result) return fail(503, 'Sign-in is busy. Try again shortly.');
+    if (!signup && (!user || !matches(user.password, result)))
+      return fail(401, 'Incorrect email or password.');
+    const raw = randomBytes(32).toString('hex');
+    const issued = await db.$transaction(async (tx) => {
+      let designerId = user?.id;
+      if (signup && details.success) {
+        const [created] = await tx.designer.createManyAndReturn({
+          data: [{ ...details.data, email, password: result, workspace: initial() }],
+          skipDuplicates: true,
+          select: { id: true },
+        });
+        if (!created) return false;
+        designerId = created.id;
+      } else if (user) {
         const [current] = await tx.$queryRaw<
           { password: string }[]
         >`SELECT password FROM "Designer" WHERE id=${user.id} FOR UPDATE`;
         if (current?.password !== user.password) return false;
-        await tx.session.deleteMany({
-          where: { OR: [{ expires: { lte: new Date() } }, { digest: key }] },
-        });
-        await tx.session.create({
-          data: {
-            digest: digest(raw),
-            designerId: user.id,
-            expires: new Date(Date.now() + 86400000),
-          },
-        });
-        return true;
+      }
+      if (!designerId) return false;
+      await tx.session.deleteMany({
+        where: { OR: [{ expires: { lte: new Date() } }, { digest: key }] },
       });
-      if (!issued) return fail(401, 'Sign in again.');
-      res.set('Set-Cookie', cookie(raw, 86400));
-      return res.json({ ok: true });
-    }
+      await tx.session.create({
+        data: { digest: digest(raw), designerId, expires: new Date(Date.now() + 86400000) },
+      });
+      return true;
+    });
+    if (!issued)
+      return signup
+        ? fail(409, 'Unable to create this account. If you already have a studio, sign in.')
+        : fail(401, 'Sign in again.');
+    res.set('Set-Cookie', cookie(raw, 86400));
+    return res.json({ ok: true });
   }
   if (req.path === '/logout' && req.method === 'POST') {
     await db.session.deleteMany({ where: { digest: key } });
@@ -143,21 +119,25 @@ app.use('/api', async (req, res) => {
     where: { digest: key, expires: { gt: new Date() } },
     select: {
       designer: {
-        select: { workspace: true, email: true, revision: true, id: true, verifiedAt: true },
+        select: {
+          workspace: true,
+          email: true,
+          revision: true,
+          id: true,
+          name: true,
+          mobile: true,
+        },
       },
     },
   });
   if (!session) return fail(401, 'Sign in again.');
   const { workspace, email, revision, id } = session.designer;
-  if (req.path === '/verify' && req.method === 'POST') {
-    if (!session.designer.verifiedAt)
-      await requestLink(
-        db,
-        email,
-        'verify',
-        process.env.ORIGIN || req.get('origin') || 'http://127.0.0.1:' + port,
-      );
-    return res.json({ mode: deliveryMode });
+  if (req.path === '/profile' && req.method === 'POST') {
+    const data = profile.safeParse(req.body);
+    if (!data.success) return fail(400, data.error.issues[0].message);
+    if (req.body.account !== id) return fail(403, 'Account changed. Reload.');
+    await db.designer.update({ where: { id }, data: data.data, select: { id: true } });
+    return res.json(data.data);
   }
   if (req.path !== '/workspace') return fail(404, 'Not found');
   if (req.method === 'GET')
@@ -166,7 +146,8 @@ app.use('/api', async (req, res) => {
       revision,
       workspace,
       account: id,
-      verified: !!session.designer.verifiedAt,
+      name: session.designer.name,
+      mobile: session.designer.mobile,
     });
   if (req.method !== 'PUT') return fail(405, 'Unsupported method');
   const body = snapshot.extend({ account: z.uuid() }).safeParse(req.body);
@@ -210,9 +191,10 @@ app.use('/api', async (req, res) => {
   if (!updated.count) return fail(409, 'Workspace changed elsewhere. Reload before editing.');
   return res.json({ ok: true });
 });
+app.get('/account', (_req, res) => res.redirect('/dashboard'));
 app.use(express.static('apps/web/dist'));
 app.get(
-  /^\/(account|dashboard|leads|customers|settings|quotations(?:\/(?:archive|new|[a-f0-9-]+\/(?:draft|v[0-9]+)))?)$/,
+  /^\/(dashboard|leads|customers|settings|quotations(?:\/(?:archive|new|[a-f0-9-]+\/(?:draft|v[0-9]+)))?)$/,
   (_req, res) => res.sendFile('apps/web/dist/index.html', { root: process.cwd() }),
 );
 app.use((_req, res) => {
@@ -234,4 +216,6 @@ app.use(
     res.status(500).json({ error: 'Request failed. Please retry.' });
   },
 );
-app.listen(port, '127.0.0.1', () => console.log('Forma http://localhost:' + port));
+app.listen(port, render ? '0.0.0.0' : '127.0.0.1', () =>
+  console.log('Forma http://localhost:' + port),
+);
