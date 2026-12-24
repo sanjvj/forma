@@ -10,7 +10,12 @@ import {
   type Material,
   type Line,
   type Scope,
+  paymentPlan,
+  standardPayments,
   register,
+  assignNumber,
+  nextNumber,
+  numberStart,
   stages,
   snapshot,
   rs,
@@ -874,7 +879,9 @@ function Studio({ s }: { s: Session }) {
     return (
       <article key={q.id}>
         <div>
-          <b>{q.name}</b> · {q.versions.length ? q.status || 'Saved' : 'Draft'}
+          <b>{q.name}</b>
+          {q.number && <strong className="quote-ref"> · {q.number}</strong>} ·{' '}
+          {q.versions.length ? q.status || 'Saved' : 'Draft'}
           <p>
             {personOf(q).name} · {q.property}
           </p>
@@ -953,7 +960,7 @@ function Studio({ s }: { s: Session }) {
       (!to || date <= to) &&
       total >= (lo ?? lower) &&
       total <= (hi ?? upper) &&
-      (q.name + ' ' + personOf(q).name).toLowerCase().includes(search.toLowerCase()),
+      [q.number, q.name, personOf(q).name].join(' ').toLowerCase().includes(search.toLowerCase()),
   );
   const pages = ['Dashboard', 'Leads', 'Customers', 'Quotation'];
   return (
@@ -1076,6 +1083,7 @@ function Studio({ s }: { s: Session }) {
                   {records.slice(0, 5).map(({ q, total }) => (
                     <button key={q.id} onClick={() => open(q, q.versions.length)}>
                       <div className="between">
+                        {q.number && q.number + ' · '}
                         {q.name}
                         <b>{rs(total)}</b>
                       </div>
@@ -1344,7 +1352,8 @@ function Studio({ s }: { s: Session }) {
                   .filter(
                     (q) =>
                       q.archived &&
-                      (q.name + ' ' + personOf(q).name)
+                      [q.number, q.name, personOf(q).name]
+                        .join(' ')
                         .toLowerCase()
                         .includes(search.toLowerCase()),
                   )
@@ -1352,7 +1361,10 @@ function Studio({ s }: { s: Session }) {
                 {!db.quotes.some(
                   (q) =>
                     q.archived &&
-                    (q.name + ' ' + personOf(q).name).toLowerCase().includes(search.toLowerCase()),
+                    [q.number, q.name, personOf(q).name]
+                      .join(' ')
+                      .toLowerCase()
+                      .includes(search.toLowerCase()),
                 ) && <p>No archived quotations found.</p>}
               </section>
             </>
@@ -1593,6 +1605,61 @@ function ChoiceForm({
     </form>
   );
 }
+function NumberSettings({ db, update }: { db: DB; update: Change }) {
+  const [value, setValue] = useState(numberStart(db));
+  const start = value.trim();
+  const next = nextNumber(db, start);
+  return (
+    <section className="number-settings">
+      <h2>Quotation numbering</h2>
+      <p>
+        Enter the first number in your series. Only the final digits increase. Change the year here
+        when starting a new series.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!next) return;
+          db.numberStart = start;
+          setValue(start);
+          update();
+        }}
+      >
+        <label>
+          Starting number
+          <input
+            name="numberStart"
+            maxLength={64}
+            value={value}
+            placeholder="FRM-2026-001"
+            onChange={(e) => setValue(e.target.value)}
+            aria-invalid={!next || undefined}
+          />
+        </label>
+        <div aria-live="polite">
+          {next ? (
+            <>
+              <small>Next quotation</small>
+              <strong>{next}</strong>
+            </>
+          ) : (
+            <p className="field-error">
+              End with digits, for example STUDIO-001. Use letters, spaces, dots, underscores,
+              slashes or hyphens in the prefix.
+            </p>
+          )}
+        </div>
+        <button disabled={!next || start === numberStart(db)} className="primary">
+          Apply numbering
+        </button>
+      </form>
+      <small>
+        Assigned at V1. Revisions keep their number. Used numbers, including archived ones, are
+        skipped.
+      </small>
+    </section>
+  );
+}
 function Settings({ db, update, logout }: { db: DB; update: Change; logout: () => void }) {
   const [kind, setKind] = useState<Kind>();
   return (
@@ -1601,6 +1668,8 @@ function Settings({ db, update, logout }: { db: DB; update: Change; logout: () =
         <h1>Studio settings</h1>
         <button onClick={logout}>Sign out</button>
       </div>
+      <NumberSettings db={db} update={update} />
+      <PaymentSettings db={db} update={update} />
       <p>Illustrative rates and materials. Changes apply to future selections only.</p>
       <section>
         <h2>Component defaults</h2>
@@ -1834,6 +1903,122 @@ function Item({
     </div>
   );
 }
+function PaymentSettings({ db, update }: { db: DB; update: Change }) {
+  const [rows, setRows] = useState<NonNullable<DB['payments']>>(() =>
+    structuredClone(db.payments ?? standardPayments()),
+  );
+  const refresh = () => setRows([...rows]);
+  const plan = paymentPlan(rows, 0);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(db.payments ?? standardPayments());
+  return (
+    <section id="payments">
+      <div className="between">
+        <h2>Payment schedule</h2>
+        <button
+          onClick={() => {
+            rows.push({ name: '', due: '', percent: 0 });
+            refresh();
+          }}
+        >
+          ＋ Milestone
+        </button>
+      </div>
+      <p>
+        Shown only on quotation PDFs. Amounts are calculated from the final total including GST.
+        Changes apply to all future exports, including older versions.
+      </p>
+      <div className="payment-row payment-head">
+        <b>Milestone</b>
+        <b>%</b>
+        <b>Due</b>
+      </div>
+      {rows.map((m, i) => (
+        <div className="payment-row" key={i}>
+          <label>
+            <span>Milestone</span>
+            <input
+              aria-label={'Milestone ' + (i + 1)}
+              maxLength={500}
+              value={m.name}
+              onChange={(e) => {
+                m.name = e.target.value;
+                refresh();
+              }}
+            />
+          </label>
+          <label>
+            <span>%</span>
+            <input
+              aria-label={'Percentage ' + (i + 1)}
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              value={m.percent ?? ''}
+              onChange={(e) => {
+                m.percent =
+                  e.target.value === '' ? null : Math.min(100, Math.max(0, +e.target.value));
+                refresh();
+              }}
+            />
+          </label>
+          <label>
+            <span>Due</span>
+            <input
+              aria-label={'Due ' + (i + 1)}
+              maxLength={500}
+              value={m.due}
+              onChange={(e) => {
+                m.due = e.target.value;
+                refresh();
+              }}
+            />
+          </label>
+
+          <button
+            aria-label={'Remove milestone ' + (i + 1)}
+            onClick={async () => {
+              if (
+                await ask(
+                  'Remove milestone?',
+                  m.name || 'This payment row will be removed.',
+                  'Remove milestone',
+                )
+              ) {
+                rows.splice(i, 1);
+                refresh();
+              }
+            }}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      <div className="between">
+        <strong>
+          {plan.percent}% allocated {dirty ? '· Unsaved changes' : ''}
+        </strong>
+        {plan.valid ? (
+          <button
+            className="primary"
+            disabled={!dirty}
+            onClick={() => {
+              db.payments = structuredClone(rows);
+              update();
+            }}
+          >
+            Save payment terms
+          </button>
+        ) : (
+          <p role="alert" className="field-error">
+            Enter a milestone, due condition and percentage (up to two decimals) for each row.
+            Percentages must total 100%.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
 function Editor({
   db,
   q,
@@ -1926,6 +2111,7 @@ function Editor({
     <>
       <div className="hero">
         <small>
+          {q.number && q.number + ' / '}
           {q.property} / {n ? 'VERSION ' + n : q.base ? 'DRAFT FROM V' + q.base : 'DRAFT'}
         </small>
         <h1>{q.name}</h1>
@@ -1937,6 +2123,30 @@ function Editor({
         </b>
       </div>
       <div className="actions tools">
+        {!q.number && q.versions.length > 0 && (
+          <button
+            onClick={async () => {
+              if (
+                await ask(
+                  'Assign quotation number?',
+                  'Use ' +
+                    nextNumber(db) +
+                    ' for every version of this quotation? Previously downloaded files stay unchanged.',
+                  'Assign number',
+                )
+              ) {
+                try {
+                  assignNumber(db, q);
+                  update('Quotation numbered');
+                } catch (e) {
+                  error(message(e));
+                }
+              }
+            }}
+          >
+            Assign {nextNumber(db)}
+          </button>
+        )}
         <button onClick={() => panelSet('Project details')}>Edit project</button>
         {q.versions.length > 0 && (
           <label>
@@ -2064,6 +2274,24 @@ function Editor({
           {t.valid ? 'Total' : 'Partial total'}　{rs(t.total)} ↓
         </button>
       )}
+      <details className="private-notes" key={q.id}>
+        <summary>Internal notes {q.internalNotes?.trim() ? '· Added' : ''}</summary>
+        <p id="note-hint">
+          Private to your studio. Shared across versions and excluded from PDFs and copies.
+        </p>
+        <textarea
+          aria-label="Internal notes"
+          aria-describedby="note-hint"
+          rows={3}
+          maxLength={5000}
+          placeholder="Add a reminder, supplier price or negotiation detail…"
+          value={q.internalNotes || ''}
+          onChange={(e) => {
+            q.internalNotes = e.target.value;
+            update();
+          }}
+        />
+      </details>
       <fieldset disabled={!!n}>
         {!v.spaces.length && (
           <section>

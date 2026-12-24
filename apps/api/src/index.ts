@@ -81,6 +81,14 @@ app.use('/api', async (req, res) => {
   if (!body.success) return fail(400, 'Check your entries and retry.');
   if (body.data.account !== id) return fail(403, 'Account changed. Reload.');
   const next = body.data.workspace;
+  const numbers = new Set<string>();
+  for (const q of next.quotes) {
+    if (!q.number) continue;
+    const key = q.number.toLowerCase();
+    if (!q.versions.length || numbers.has(key))
+      return fail(400, 'Only saved quotations can have numbers. Each number must be unique.');
+    numbers.add(key);
+  }
   const people = new Set(next.people.map((p) => p.id));
   if (
     people.size !== next.people.length ||

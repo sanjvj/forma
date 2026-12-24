@@ -120,3 +120,10 @@ Select a source quotation and version and a destination customer. Provide indepe
 ## 5. Release and later work
 
 Close the [decision register](DECISIONS.md) with the owner, then attach tests and implementation evidence to each ID. Pricing, account separation, responsive entry, revision integrity and real PDF delivery are release gates. Additional CRM pages and team access require a separate decision.
+
+## Studio numbering, payment terms and internal notes
+
+- Studio settings accepts a starting reference such as `FRM-2026-042`. The rightmost digits increment, retaining leading zeroes. Change the year in the prefix to start a new annual series. Existing and archived references in each series stay reserved.
+- A first successful V1 save assigns the number. Drafts consume none. Revisions and overwrites keep it. A copied quotation receives its own number on V1. Old saved quotations can be numbered individually. The number appears on PDFs and is searchable.
+- Internal notes autosave at quotation level across versions. Exclude them from copies and all customer documents. Private workspace backups still contain them.
+- Edit milestones, percentage shares and due conditions only in Studio settings. Require a total of 100%. Start with 10%, 50%, 35%, 5% and 0%. Apply the current studio terms to each PDF export, including re-exports of old versions. Calculate amounts from the final discounted total including tax, reconciling cumulative shares in paise. Keep this schedule out of the quotation editor and comparison.

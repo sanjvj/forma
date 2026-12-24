@@ -37,6 +37,16 @@ const line = product.extend({
   qty: amount,
   unit,
 });
+const milestone = z.object({ name: str, due: str, percent: amount.nullable() });
+export function standardPayments() {
+  return [
+    { name: 'Onboarding', percent: 10, due: 'On approval' },
+    { name: 'Design signoff', percent: 50, due: 'Finalization of designs' },
+    { name: 'Upon material delivery', percent: 35, due: 'On material dispatch' },
+    { name: 'Final handover', percent: 5, due: 'Handing over your dream home' },
+    { name: 'Non modular', percent: 0, due: '100% needs to be done' },
+  ];
+}
 const scope = z.object({
   spaces: z.array(z.object({ name: str, items: z.array(line) })),
   materials: z.array(material),
@@ -46,7 +56,13 @@ const scope = z.object({
   date: str,
 });
 export const statuses = ['Saved', 'Sent', 'Approved', 'Rejected', 'Expired'] as const;
+export const numberFormat = z
+  .string()
+  .max(64)
+  .regex(/^[\p{L}\p{N} ._\/-]*[0-9]$/u);
 const quote = z.object({
+  number: numberFormat.optional(),
+  internalNotes: z.string().max(5000).optional(),
   id: z.uuid(),
   name: names,
   archived: z.boolean().optional(),
@@ -59,6 +75,11 @@ const quote = z.object({
   base: z.int().min(0),
 });
 export const workspace = z.object({
+  payments: z
+    .array(milestone)
+    .refine((rows) => paymentPlan(rows, 0).valid)
+    .optional(),
+  numberStart: numberFormat.optional(),
   people: z.array(contact),
   quotes: z.array(quote),
   products: z.array(product),
@@ -142,6 +163,31 @@ export function calculate(l: Line, db: DB) {
   const valid = value > 0 && Number.isFinite(money) && money < 1e12 && l.qty > 0 && !!l.name.trim();
   return { valid, value, amount: valid ? money : 0 };
 }
+export function paymentPlan(payments: z.infer<typeof milestone>[], total: number) {
+  let units = 0,
+    allocated = 0,
+    valid = true;
+  const paise = Math.round(total * 100);
+  const rows = payments.map((row) => {
+    const percent = row.percent ?? 0;
+    if (
+      !row.name.trim() ||
+      !row.due.trim() ||
+      row.percent === null ||
+      percent > 100 ||
+      percent < 0 ||
+      round(percent) !== percent
+    )
+      valid = false;
+    units += Math.round(percent * 100);
+    // Round cumulative paise so the final payment reconciles without a balancing charge.
+    const through = Math.round((paise * units) / 10000);
+    const amount = (through - allocated) / 100;
+    allocated = through;
+    return { ...row, amount };
+  });
+  return { rows, percent: units / 100, valid: valid && units === 10000 };
+}
 export function totals(v: Scope, db: DB) {
   const rooms = v.spaces.map((s) =>
     round(s.items.reduce((a, l) => a + calculate(l, db).amount, 0)),
@@ -178,11 +224,38 @@ export function convert(p: Person) {
   p.customer = true;
   p.stage = 'Converted';
 }
+export function numberStart(db: DB) {
+  return db.numberStart ?? 'FRM-' + today().slice(0, 4) + '-001';
+}
+// The final run of digits is the counter. Archived numbers remain reserved.
+export function nextNumber(db: DB, start = numberStart(db)) {
+  const digits = start.match(/[0-9]+$/)?.[0];
+  if (!digits || !numberFormat.safeParse(start).success) return undefined;
+  const prefix = start.slice(0, -digits.length);
+  let next = BigInt(digits);
+  for (const { number } of db.quotes) {
+    if (!number) continue;
+    const suffix = number.match(/[0-9]+$/)?.[0];
+    if (!suffix || number.slice(0, -suffix.length).toLowerCase() !== prefix.toLowerCase()) continue;
+    const used = BigInt(suffix);
+    if (used >= next) next = used + 1n;
+  }
+  const result = prefix + String(next).padStart(digits.length, '0');
+  return result.length <= 64 ? result : undefined;
+}
+export function assignNumber(db: DB, q: Quote) {
+  if (q.number) return;
+  const number = nextNumber(db);
+  if (!number) throw Error('Choose a shorter quotation number in Studio settings.');
+  db.numberStart = numberStart(db);
+  q.number = number;
+}
 export function commit(db: DB, q: Quote, same: boolean) {
   const v = q.draft,
     p = db.people.find((p) => p.id === q.person);
   if (!v || !p || !totals(v, db).valid || (same && !q.versions[q.base - 1]))
     throw Error('Complete all spaces and check prices first.');
+  if (!q.versions.length) assignNumber(db, q);
   v.date = today();
   if (same) q.versions[q.base - 1] = v;
   else q.versions.push(v);
