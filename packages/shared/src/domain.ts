@@ -85,6 +85,14 @@ export const exampleTerms = [
   'All your woodwork is covered under the studio’s 10-year warranty. This safeguards you against any defect in manufacturing or in installation workmanship.',
   "All accessories, hardware and applications are covered as per the respective Manufacturer's Warranty Policy. You can refer to the studio’s work contract for a detailed description of our warranty policy.",
 ];
+export function quotationTerms(value?: string) {
+  return value === undefined
+    ? exampleTerms
+    : value
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+}
 export const workspace = z.object({
   terms: z.string().max(12000).optional(),
   payments: z

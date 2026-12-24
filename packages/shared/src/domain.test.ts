@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest';
 import {
   comparison,
+  quotationTerms,
   changes,
   identify,
   move,
@@ -223,4 +224,12 @@ it('validates studio schedules and supports existing workspaces without settings
   d.payments[0].percent = 10;
   d.payments[0].due = ' ';
   expect(workspace.safeParse(d).success).toBe(false);
+});
+it('uses the same studio clauses for previews and exports across versions', () => {
+  expect(quotationTerms().length).toBeGreaterThan(0);
+  expect(quotationTerms('  First clause\r\n\n Second clause  ')).toEqual([
+    'First clause',
+    'Second clause',
+  ]);
+  expect(quotationTerms('  \n')).toEqual([]);
 });
