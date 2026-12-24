@@ -14,7 +14,7 @@
 | VER-01 | Edit repeatedly, interrupt, reload and save. Then create V2. Change V1 in place. Edit V1 again and save as V3. | No official version before save. In-place save keeps two versions. V3 derives from V1. V2 is unchanged throughout. |
 | VER-01 | Start fresh from a saved quote, cancel and retry. Simulate concurrent tabs and repeated save clicks. | No lost saved content, empty scope on fresh start and no duplicate numbers. |
 | COPY-01 | Copy the same source with discount/tax flags off/off, on/off, off/on and on/on. | Destination client and contact details are correct. Each chosen adjustment is independent. Source remains unchanged. |
-| PDF-01 | Download multi-room, multi-page proposal with long descriptions. | No print dialog. Correct version, amounts and room grouping. No room subtotals or private notes. |
+| PDF-01 | Download multi-room, multi-page proposal with long descriptions. | No print dialog. Correct version, amounts and room grouping. Include room subtotals and exclude private notes. Verify dedicated pages for pricing, payments, materials and terms. |
 | PDF-01 | Exercise both provider sandboxes, including rejection, retry and a later quote edit. | Correct attachment, recipient and version. No false success or duplicate send. |
 | DESIGN | Run complete quote flow on phone and desktop with keyboard and touch. | No covered controls, missing feedback, duplicated floating total or stalled actions. |
 

@@ -49,7 +49,7 @@ Retain autosaved drafts, resume, saved quotation search, inclusive date and amou
 
 ### SPACE-01 · Room workflow
 
-**Add space** creates a clearly separated room. Finish one room before moving on or revisit it later. Renaming Kitchen to Hall after entering components changes the label everywhere in the working version without losing lines, references or pricing. Each room shows a live subtotal in the editor only. Preserve room grouping in the PDF and omit room subtotals.
+**Add space** creates a clearly separated room. Finish one room before moving on or revisit it later. Renaming Kitchen to Hall after entering components changes the label everywhere in the working version without losing lines, references or pricing. Show a live subtotal in the editor and a section total under each room in the PDF.
 
 ### LINE-01 · Inline entry
 
@@ -105,7 +105,7 @@ Select a source quotation and version and a destination customer. Provide indepe
 
 ### PDF-01 · Download and send
 
-**Save as PDF** downloads a file directly without opening print. No print action. Preserve room names and component details, exclude room subtotals and show the approved quotation breakdown. Confirm branding, legal text, currency, columns and version label. Keep private information out of the file.
+**Save as PDF** downloads a file directly without opening print. No print action. Preserve room names and component details, include room subtotals and show the approved quotation breakdown. Confirm branding, legal text, currency, columns and version label. Keep private information out of the file.
 
 **WhatsApp** and **Gmail** must deliver the selected PDF to the intended contact’s number and email respectively. A compose link or prefilled text alone does not satisfy this requirement. Bind each delivery to the chosen content and recipient. Report failure, pending and confirmed state accurately. Avoid duplicate messages on retry. Use a central business account for each channel. Provider onboarding, confirmation, draft eligibility and delivery evidence remain open. Do not send live test messages without approval.
 

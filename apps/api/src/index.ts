@@ -1,3 +1,4 @@
+import { allowedOrigins, sessionToken, browserPolicy } from './policy.js';
 import express from 'express';
 import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
@@ -6,6 +7,9 @@ import { initial, snapshot, totals } from '../../../packages/shared/src/domain.j
 const db = new PrismaClient(),
   app = express(),
   port = Number(process.env.PORT || 4317);
+const production = process.env.NODE_ENV === 'production';
+const origins = allowedOrigins(production, port, process.env.ORIGIN);
+let hashing = 0;
 const credentials = z.object({
   email: z.email().max(254).toLowerCase(),
   password: z.string().min(10).max(128),
@@ -24,21 +28,31 @@ const cookie = (s: string, seconds: number) =>
   seconds +
   (process.env.NODE_ENV === 'production' ? '; Secure' : '');
 app.disable('x-powered-by');
-app.use(express.json({ limit: '3mb' }));
+app.use((_req, res, next) => {
+  res.set(browserPolicy);
+  if (production) res.set('Strict-Transport-Security', 'max-age=31536000');
+  next();
+});
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const origin = req.get('origin');
+  if (
+    req.get('x-forma') !== '1' ||
+    (origin ? !origins.has(origin) : production && req.method !== 'GET')
+  ) {
+    res.status(403).json({ error: 'Check your application origin.' });
+    return;
+  }
+  next();
+});
+app.use(['/api/signup', '/api/login'], express.json({ limit: '4kb' }));
+app.use('/api/workspace', express.json({ limit: '3mb' }));
 const hits = new Map<string, number>();
 setInterval(() => hits.clear(), 60000).unref();
 app.use('/api', async (req, res) => {
-  res.set('Cache-Control', 'no-store');
   const fail = (status: number, error: string) => res.status(status).json({ error });
-  if (
-    req.get('x-forma') !== '1' ||
-    (req.get('origin') &&
-      req.get('origin') !== (process.env.ORIGIN || 'http://localhost:' + port) &&
-      req.get('origin') !== 'http://127.0.0.1:' + port)
-  )
-    return fail(403, 'Invalid origin');
-  const token = /\bforma=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1] ?? '';
-  const key = digest(token);
+  const token = sessionToken(req.headers.cookie);
+  const key = token ? digest(token) : '';
   if (req.method === 'POST' && ['/signup', '/login'].includes(req.path)) {
     const ip = req.ip || '';
     hits.set(ip, (hits.get(ip) || 0) + 1);
@@ -46,9 +60,16 @@ app.use('/api', async (req, res) => {
     const data = credentials.safeParse(req.body);
     if (!data.success) return fail(400, 'Enter a valid email and a password of 10–128 characters.');
     const { email, password } = data.data;
-    let user = await db.designer.findUnique({ where: { email } });
+    let user = await db.designer.findUnique({
+      where: { email },
+      select: { id: true, password: true },
+    });
+    if (hashing >= 2) return fail(503, 'Sign-in is busy. Try again shortly.');
+    hashing++;
     const salt = user?.password.split(':')[0] || randomBytes(16).toString('hex'),
-      result = await hash(password, salt);
+      result = await hash(password, salt).finally(() => {
+        hashing--;
+      });
     if (req.path === '/signup') {
       if (user) return fail(409, 'Unable to register. Try signing in.');
       user = await db.designer.create({
@@ -57,6 +78,9 @@ app.use('/api', async (req, res) => {
     } else if (!user || !timingSafeEqual(result, Buffer.from(user.password.split(':')[1], 'hex')))
       return fail(401, 'Incorrect email or password.');
     const raw = randomBytes(32).toString('hex');
+    await db.session.deleteMany({
+      where: { OR: [{ expires: { lte: new Date() } }, { digest: key }] },
+    });
     await db.session.create({
       data: { digest: digest(raw), designerId: user.id, expires: new Date(Date.now() + 86400000) },
     });
@@ -68,9 +92,18 @@ app.use('/api', async (req, res) => {
     res.set('Set-Cookie', cookie('', 0));
     return res.json({ ok: true });
   }
+  if (!token) return fail(401, 'Sign in again.');
+  if (req.path === '/session' && req.method === 'GET') {
+    const active = await db.session.findFirst({
+      where: { digest: key, expires: { gt: new Date() } },
+      select: { designerId: true, expires: true },
+    });
+    if (!active) return fail(401, 'Sign in again.');
+    return res.json({ account: active.designerId, expires: active.expires });
+  }
   const session = await db.session.findFirst({
     where: { digest: key, expires: { gt: new Date() } },
-    include: { designer: true },
+    select: { designer: { select: { workspace: true, email: true, revision: true, id: true } } },
   });
   if (!session) return fail(401, 'Sign in again.');
   const { workspace, email, revision, id } = session.designer;
@@ -80,7 +113,16 @@ app.use('/api', async (req, res) => {
   const body = snapshot.extend({ account: z.uuid() }).safeParse(req.body);
   if (!body.success) return fail(400, 'Check your entries and retry.');
   if (body.data.account !== id) return fail(403, 'Account changed. Reload.');
+  if (body.data.revision !== revision)
+    return fail(409, 'Workspace changed elsewhere. Reload before editing.');
   const next = body.data.workspace;
+  const previous = z
+    .object({ quotes: z.array(z.object({ id: z.string(), number: z.string().optional() })) })
+    .parse(workspace);
+  const refs = new Map(next.quotes.map((q) => [q.id, q.number]));
+  if (previous.quotes.some((q) => q.number && refs.get(q.id) !== q.number))
+    return fail(400, 'Issued quotation numbers must be preserved.');
+
   const numbers = new Set<string>();
   for (const q of next.quotes) {
     if (!q.number) continue;
@@ -120,6 +162,16 @@ app.use((_req, res) => {
 app.use(
   (_err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (res.headersSent) return _next(_err);
+    const status = z.object({ status: z.number() }).safeParse(_err);
+    if (status.success && [400, 413, 415].includes(status.data.status)) {
+      res.status(status.data.status).json({
+        error:
+          status.data.status === 413
+            ? 'Save exceeds the workspace size limit.'
+            : 'Check the request format.',
+      });
+      return;
+    }
     res.status(500).json({ error: 'Request failed. Please retry.' });
   },
 );

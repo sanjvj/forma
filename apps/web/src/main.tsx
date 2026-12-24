@@ -502,6 +502,8 @@ async function api(path: string, data?: unknown) {
   });
   if (res.status === 409 && path === 'workspace')
     throw Error('Conflict: another tab saved a newer workspace.');
+  if ((res.status === 401 || res.status === 403) && path === 'workspace' && data)
+    window.dispatchEvent(new Event('forma-lock'));
   const json: unknown = await res.json();
   if (!res.ok) throw Error(z.object({ error: z.string() }).parse(json).error);
   return json;
@@ -513,6 +515,13 @@ const fields = (e: React.FormEvent<HTMLFormElement>) => {
   );
 };
 const uid = () => crypto.randomUUID();
+function notifyAccountChange() {
+  try {
+    localStorage.setItem('forma-session-change', crypto.randomUUID());
+  } catch {
+    /* session checks also run on focus */
+  }
+}
 function Login() {
   const [signup, toggle] = useState(false),
     [error, err] = useState(''),
@@ -533,7 +542,7 @@ function Login() {
               signup ? 'signup' : 'login',
               Object.fromEntries(new FormData(e.currentTarget)),
             );
-            location.replace(location.pathname);
+            notifyAccountChange();
             location.reload();
           } catch (x) {
             err(message(x));
@@ -585,9 +594,52 @@ function Start() {
       .then((x) => set(schema.parse(x)))
       .catch((x) => err(message(x)));
   }, []);
+  useEffect(() => {
+    if (!s) return;
+    let alive = true;
+    let timer = 0;
+    function lock() {
+      if (!alive) return;
+      alive = false;
+      set(undefined);
+      err('Sign in again.');
+    }
+    async function check() {
+      try {
+        const active = z
+          .object({ account: z.uuid(), expires: z.string() })
+          .parse(await api('session'));
+        if (!alive) return;
+        if (active.account !== s?.account) return lock();
+        clearTimeout(timer);
+        timer = window.setTimeout(lock, Math.max(0, Date.parse(active.expires) - Date.now()));
+      } catch (x) {
+        if (!(x instanceof TypeError)) lock();
+      }
+    }
+    function changed(e: StorageEvent) {
+      if (e.key === 'forma-session-change') lock();
+    }
+    window.addEventListener('storage', changed);
+    window.addEventListener('forma-lock', lock);
+    window.addEventListener('pageshow', check);
+    window.addEventListener('focus', check);
+    void check();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('forma-lock', lock);
+      window.removeEventListener('pageshow', check);
+      window.removeEventListener('focus', check);
+    };
+  }, [s]);
   if (error)
     return error.includes('Sign in') ? (
-      <Login />
+      <>
+        <Feedback key="signed-out" />
+        <Login />
+      </>
     ) : (
       <main>
         {error}
@@ -595,7 +647,10 @@ function Start() {
       </main>
     );
   return s ? (
-    <Studio s={s} />
+    <>
+      <Feedback />
+      <Studio s={s} />
+    </>
   ) : (
     <main className="waiting" aria-busy="true">
       <strong>◫ Forma</strong>
@@ -690,6 +745,7 @@ function Studio({ s }: { s: Session }) {
         }
       }
     } catch (x) {
+      if (state.blocked) return;
       state.dirty = true;
       state.running = false;
       if (message(x).includes('Conflict:')) {
@@ -757,6 +813,8 @@ function Studio({ s }: { s: Session }) {
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', warn);
     return () => {
+      queue.current.blocked = true;
+      clearTimeout(queue.current.timer);
       window.removeEventListener('beforeunload', warn);
       window.removeEventListener('online', flush);
       window.removeEventListener('pagehide', flush);
@@ -1391,6 +1449,7 @@ function Studio({ s }: { s: Session }) {
                 if (status !== 'Saved') return err('Finish saving before signing out.');
                 try {
                   await api('logout', {});
+                  notifyAccountChange();
                   location.reload();
                 } catch (x) {
                   err(message(x));
@@ -2555,7 +2614,6 @@ function Editor({
 }
 createRoot(document.getElementById('root')!).render(
   <>
-    <Feedback />
     <Start />
   </>,
 );

@@ -20,7 +20,7 @@ A client might approve the kitchen, change the wardrobe finish and then ask to r
 | Pricing | Apply upgrades or cost reductions, percentage or fixed discounts and tax. Track the total against the project budget. |
 | Revisions | Autosave work in progress, edit an existing version, branch from any version, start blank or copy a quote to another customer with optional discount and tax. |
 | Studio settings | Maintain component prices, types, units and material defaults. Override a rate on a quote without changing the catalogue. |
-| Client documents | Download a saved version as a PDF with room details and the final breakdown. Room subtotals stay in the editor. |
+| Client documents | Download a saved version as a PDF with room details and the final breakdown. Includes room subtotals and separate pricing, payment, materials and terms pages. |
 
 ## Run locally
 
