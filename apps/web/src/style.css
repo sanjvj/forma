@@ -1579,6 +1579,28 @@ button.go-back:hover {
     inset 0 0 0 1px #193d3409,
     0 2px 3px #0000000a;
 }
+/* Match the standard single-line action, including its padding and border. */
+.actions .fuse-button,
+.actions button.hold-button {
+  font-family: system-ui, sans-serif;
+  font-size: 13.5px;
+  height: calc(1.5em + 22px);
+}
+.actions button.fuse-button__face,
+.actions button.hold-button {
+  padding: 0 15px;
+  border-radius: 13px;
+}
+@media (max-width: 760px) {
+  .actions .fuse-button,
+  .actions button.hold-button {
+    height: 44px;
+  }
+  .actions button.fuse-button__face,
+  .actions button.hold-button {
+    padding-inline: 10px;
+  }
+}
 button.fuse-button__face {
   min-height: 0;
   box-shadow: none;
