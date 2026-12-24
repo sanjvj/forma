@@ -74,7 +74,19 @@ const quote = z.object({
   draft: scope.nullable(),
   base: z.int().min(0),
 });
+export const exampleTerms = [
+  'The exact price of your project will depend on measurements, scope of work and change in designs / material / finishes.',
+  'To move forward with development of measurement-based designs, you will have to pay 10% of this estimate as a non-refundable advance.',
+  'The initial estimates may not include civil, plumbing, gas-piping or electrical work. The exact value of the quote will depend on the site conditions.',
+  "The studio will not be responsible for any delays from the Builder's side. Delay of payment from the client's side will reflect on the handover of the project.",
+  'Accessories are also essential to complete the installation process. Complete material packages of accessories can be dispatched only after 100% of payment for the same. There will be no deviation.',
+  'On occasion of project cancellation, 10% of booking advance paid by the client for doing the design, 2D detailed drawings & 3D views will not be refunded, irrespective of the phase of design.',
+  'The final coat of paint (if done by builder or by our team) should be done only after completion of entire works to avoid any reworks.',
+  'All your woodwork is covered under the studio’s 10-year warranty. This safeguards you against any defect in manufacturing or in installation workmanship.',
+  "All accessories, hardware and applications are covered as per the respective Manufacturer's Warranty Policy. You can refer to the studio’s work contract for a detailed description of our warranty policy.",
+];
 export const workspace = z.object({
+  terms: z.string().max(12000).optional(),
   payments: z
     .array(milestone)
     .refine((rows) => paymentPlan(rows, 0).valid)
@@ -116,10 +128,25 @@ export function initial(): DB {
       { name: 'mm', perFoot: 304.8 },
       { name: 'ft', perFoot: 1 },
     ],
-    materials: ['18 mm plywood', 'Matte laminate', 'Soft-close hinges'].map((name) => ({
+    materials: [
+      ['Plywood', 'Green Ply Ecotec (MR & BWP) / Century Sainik (MR & BWP)'],
+      ['Laminates', 'Merino / Century / Greenlam / Mikasa / Dorby'],
+      ['Cabinet Panel Thickness', '18 mm'],
+      ['Cabinet Back Panel Thickness', '8 mm'],
+      ['Shutter Thickness', '18 mm'],
+      ['Laminate Selection', 'As per design'],
+      [
+        'Edge Band',
+        '0.8 mm for carcass; 1.5 mm & 2.0 mm for shutters – Rehau / E3 / Mearaki / Equivalent',
+      ],
+      ['Hinges', 'Hettich – Onsys / Veosys'],
+      ['Drawer Slide', 'Ebco – Eco Glide Concealed Slide'],
+      ['Handles', 'Up to 300 mm from Material Library'],
+    ].map(([name, details]) => ({
       name,
+      details,
       direction: 'Upgrade',
-      details: 'Included in base price',
+
       price: 0,
     })),
   };

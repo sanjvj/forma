@@ -127,3 +127,7 @@ Close the [decision register](DECISIONS.md) with the owner, then attach tests an
 - A first successful V1 save assigns the number. Drafts consume none. Revisions and overwrites keep it. A copied quotation receives its own number on V1. Old saved quotations can be numbered individually. The number appears on PDFs and is searchable.
 - Internal notes autosave at quotation level across versions. Exclude them from copies and all customer documents. Private workspace backups still contain them.
 - Edit milestones, percentage shares and due conditions only in Studio settings. Require a total of 100%. Start with 10%, 50%, 35%, 5% and 0%. Apply the current studio terms to each PDF export, including re-exports of old versions. Calculate amounts from the final discounted total including tax, reconciling cumulative shares in paise. Keep this schedule out of the quotation editor and comparison.
+
+## A4 customer document
+
+Use a fresh page for each major section even when the preceding page has space. Order the cover, room pricing, pricing overview, payment schedule, material specifications and conditions with signature and date. Repeat column headings on overflow and number all pages. The supplied format supersedes the earlier PDF subtotal exclusion. Keep the quote number, version and editable payment schedule. Review the studio's sample commercial wording before customer use. Existing project materials remain unchanged.

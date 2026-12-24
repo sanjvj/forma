@@ -1743,6 +1743,7 @@ button.hold-button {
   cursor: pointer;
   font-weight: 600;
 }
+.pdf-options textarea,
 .private-notes textarea {
   background: var(--color-paper);
   border: 1px solid var(--soft-line);
@@ -1785,4 +1786,13 @@ button.hold-button {
 #payments button:disabled {
   opacity: 0.55;
   cursor: default;
+}
+.pdf-options textarea {
+  margin: 12px 0;
+  line-height: 1.65;
+}
+.pdf-options summary {
+  cursor: pointer;
+  color: var(--color-moss);
+  font-weight: 600;
 }

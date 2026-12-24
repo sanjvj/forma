@@ -196,7 +196,7 @@ it('handles legacy rows without keys, material changes, discounts and tax', () =
   next.tax = 5;
   expect(changes(v, next, d).map((x) => x.after?.name)).toEqual([
     'Shelf',
-    '18 mm plywood',
+    'Plywood',
     'Discount',
     'Tax',
   ]);

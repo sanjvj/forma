@@ -12,6 +12,8 @@ import {
   type Scope,
   paymentPlan,
   standardPayments,
+  exampleTerms,
+  initial,
   register,
   assignNumber,
   nextNumber,
@@ -1670,6 +1672,60 @@ function Settings({ db, update, logout }: { db: DB; update: Change; logout: () =
       </div>
       <NumberSettings db={db} update={update} />
       <PaymentSettings db={db} update={update} />
+      <section className="pdf-options">
+        <h2>Terms &amp; conditions</h2>
+        <p>
+          One clause per line. Review the sample advance, cancellation and warranty clauses before
+          sending. Your current wording appears on every export.
+        </p>
+        <textarea
+          rows={9}
+          maxLength={12000}
+          aria-label="PDF terms"
+          value={db.terms ?? exampleTerms.join('\n')}
+          onChange={(e) => {
+            db.terms = e.target.value;
+            update();
+          }}
+        />
+        <details>
+          <summary>Sample materials and components</summary>
+          <p>
+            Add missing examples to studio defaults. Existing entries and quotations stay unchanged.
+            Set sample component rates before use.
+          </p>
+          <button
+            onClick={() => {
+              const sample = initial();
+              for (const m of sample.materials)
+                if (!db.materials.some((x) => x.name.toLowerCase() === m.name.toLowerCase()))
+                  db.materials.push(m);
+              for (const name of [
+                'Shoe Rack Unit',
+                'TV Base Unit',
+                'TV Wall Panel',
+                'Swing Wardrobe Unit',
+                'Loft Frame & Shutter',
+                'Study Table Top',
+                'Hob Side Base Unit',
+                'Sink Side Base Unit',
+              ])
+                if (!db.products.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+                  db.products.push({
+                    name,
+                    type: 'Cabinet',
+                    description: name.includes('Side Base')
+                      ? 'High Gloss Finish (BWP)'
+                      : 'Smooth Finish (MR)',
+                    rate: 0,
+                  });
+              update();
+            }}
+          >
+            Add missing examples
+          </button>
+        </details>
+      </section>
       <p>Illustrative rates and materials. Changes apply to future selections only.</p>
       <section>
         <h2>Component defaults</h2>
