@@ -1034,7 +1034,20 @@ function Studio({ s }: { s: Session }) {
                   );
               }}
             >
-              ← Back
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="19"
+                height="19"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M20 12H4m7-7-7 7 7 7" />
+              </svg>{' '}
+              Back
             </button>
           )}
           {page === 'Dashboard' && (

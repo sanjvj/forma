@@ -1415,12 +1415,30 @@ fieldset:disabled .select-wrap button {
   margin: 0;
   padding: 10px 12px;
 }
-.go-back {
-  background: none;
-  border: none;
-  box-shadow: none;
-  padding: 0 5px;
-  color: var(--color-moss);
+button.go-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--soft-line);
+  background: white;
+  color: var(--color-pine);
+  font-weight: 500;
+  box-shadow: 0 2px 4px #193d340a;
+}
+button.go-back:hover {
+  background: var(--color-mist);
+  border-color: var(--color-moss);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .go-back svg {
+    transition: transform 180ms ease-out;
+  }
+  .go-back:hover svg {
+    transform: translateX(-3px);
+  }
 }
 .archive-link {
   margin-left: auto;

@@ -105,11 +105,7 @@ export function Feedback() {
               Cancel
             </button>
             {/^(Remove|Discard|Replace) /.test(prompt.action) ? (
-              <HoldButton
-                backgroundColor="var(--color-pine)"
-                doneLabel="Done"
-                onHold={() => finish(true)}
-              >
+              <HoldButton doneLabel="Done" onHold={() => finish(true)}>
                 {'Hold to ' + prompt.action.toLowerCase()}
               </HoldButton>
             ) : (
