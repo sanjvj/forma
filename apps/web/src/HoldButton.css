@@ -122,6 +122,11 @@
   }
 }
 
+.hold-button__label,
+.hold-button__label span {
+  color: inherit;
+}
+
 .hold-button__label {
   position: relative;
   z-index: 2;
