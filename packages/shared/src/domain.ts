@@ -20,6 +20,7 @@ export const contact = z.object({
   stage: z.enum(stages),
   id: z.uuid(),
   customer: z.boolean(),
+  fromLead: z.boolean().optional(),
 });
 const product = z.object({ name: str, type: str, description: str, rate: amount });
 const material = z.object({
@@ -60,7 +61,21 @@ export const numberFormat = z
   .string()
   .max(64)
   .regex(/^[\p{L}\p{N} ._\/-]*[0-9]$/u);
+export const methods = ['UPI', 'Bank transfer', 'Cash', 'Cheque', 'Card', 'Other'] as const;
+export const receipt = z.object({
+  id: z.uuid(),
+  date: z.iso.date(),
+  amount: amount.positive().refine((n) => round(n) === n),
+  method: z.enum(methods),
+  note: str,
+  voided: z.literal(true).optional(),
+});
+export const ledger = z.object({
+  plan: z.array(milestone).refine((rows) => paymentPlan(rows, 0).valid),
+  entries: z.array(receipt).min(1),
+});
 const quote = z.object({
+  ledger: ledger.optional(),
   number: numberFormat.optional(),
   internalNotes: z.string().max(5000).optional(),
   id: z.uuid(),
@@ -256,6 +271,7 @@ export function totals(v: Scope, db: DB) {
   };
 }
 export function convert(p: Person) {
+  if (!p.customer) p.fromLead = true;
   p.customer = true;
   p.stage = 'Converted';
 }
