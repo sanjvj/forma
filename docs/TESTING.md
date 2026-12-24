@@ -51,3 +51,11 @@ Apply a unique series ending in 042 and refresh. Reapply without changing it, th
 Edit and cancel a clause, then save two clauses and refresh. Check the preview on an existing saved version and export that version again. The PDF must contain only the latest saved terms, numbered once. A blank set cannot be saved.
 
 For payment terms, change the first share to 15% and confirm the 105% schedule cannot be saved. Set the second share to 45%, save and repeat without editing. The action should remain available with a confirmation. Cancel an unsaved due-condition edit, then reload. Save a different due condition and re-export an existing version. Verify its PDF uses the updated shares and due condition.
+
+## Payments and studio insights
+
+1. Save a ₹1,10,000 quotation. Open Payments and try ₹1,10,001. Check that no entry is added. Record ₹18,000 via UPI and reload. The default schedule should show ₹11,000 against onboarding, ₹7,000 against design signoff and ₹92,000 outstanding.
+2. From Dashboard → Payments, search by project, filter Due and record the remaining ₹92,000 in cash. Check Paid in full. Void the cash entry, reload and verify that ₹18,000 remains and the voided row is still visible.
+3. Save a lower V2 worth ₹15,000. Check for ₹3,000 credit, a single quotation in the outcomes graph and no repeated receipts. Copying to another project must start without payments.
+4. Check 3M, 6M and 12M on a phone. Select a month. Confirm that receipts follow the date received and quotations follow the latest active version date. Archive a quotation and confirm receipts remain in the tracker.
+5. Convert a lead and create a direct customer. Only the converted lead contributes to the conversion rate. Try opening another account and verify it cannot see these transactions.

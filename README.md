@@ -19,6 +19,8 @@ A client might approve the kitchen, change the wardrobe finish and then ask to r
 | Area | What a designer can do |
 | --- | --- |
 | Dashboard | Compare recent project values, see contact counts and resume drafts. |
+| Studio insights | Explore monthly quotation and receipt values over 3, 6 or 12 months, approval rates, lead conversion and open proposals. |
+| Payment tracker | Record partial payments, review milestone progress and void mistakes without erasing history. Search by customer, project or number. |
 | Leads and customers | Record contact details, start a prefilled quotation and convert a lead manually or on the first quotation save. |
 | Quotation editor | Add and rename rooms, enter components inline, calculate area from mm or ft, and price by area, running width, quantity or lump sum. |
 | Pricing | Apply upgrades or cost reductions, percentage or fixed discounts and tax. Track the total against the project budget. |
@@ -67,6 +69,14 @@ For the free hosted pilot, follow [Neon and Render setup](docs/DEPLOYMENT.md).
 The first save assigns a number such as `FRM-2026-001`. Each revision keeps that number. Compare versions to see which items changed and how much the total moved. The next project receives `FRM-2026-002`.
 
 Studio payment terms and conditions apply when you export a PDF, including an older revision. Keep a copy of each PDF you send to a client.
+
+## Tracking collections
+
+Open **Payments** on a saved quotation or use the dashboard shortcut. Record money already received. Forma does not charge clients or initiate transfers. Payment dates use India time.
+
+Receipts stay with the quotation across revisions. The tracker applies them in milestone order using the schedule captured at the first payment and the latest saved total. A lower revision can create a visible credit. The PDF continues to use the current studio payment schedule and excludes receipt history.
+
+Outstanding balances include approved or partially paid projects, even after archiving. Proposal values and approval rates use active quotations only. Lead conversion excludes direct customers and older customers whose origin was never recorded.
 
 ## Engineering guide
 

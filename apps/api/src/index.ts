@@ -5,7 +5,8 @@ import { PrismaClient } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { derive, matches, digest, address, password } from './credentials.js';
 import { profile } from '../../../packages/shared/src/profile.js';
-import { snapshot, totals, initial } from '../../../packages/shared/src/domain.js';
+import { validLedger } from '../../../packages/shared/src/finance.js';
+import { snapshot, totals, initial, ledger } from '../../../packages/shared/src/domain.js';
 const db = new PrismaClient(),
   app = express(),
   port = Number(process.env.PORT || 4317);
@@ -157,12 +158,22 @@ app.use('/api', async (req, res) => {
     return fail(409, 'Workspace changed elsewhere. Reload before editing.');
   const next = body.data.workspace;
   const previous = z
-    .object({ quotes: z.array(z.object({ id: z.string(), number: z.string().optional() })) })
+    .object({
+      quotes: z.array(
+        z.object({ id: z.string(), number: z.string().optional(), ledger: ledger.optional() }),
+      ),
+    })
     .parse(workspace);
   const refs = new Map(next.quotes.map((q) => [q.id, q.number]));
   if (previous.quotes.some((q) => q.number && refs.get(q.id) !== q.number))
     return fail(400, 'Issued quotation numbers must be preserved.');
 
+  const prior = new Map(previous.quotes.map((q) => [q.id, q.ledger]));
+  if (
+    previous.quotes.some((q) => q.ledger && !refs.has(q.id)) ||
+    next.quotes.some((q) => !validLedger(prior.get(q.id), q, next))
+  )
+    return fail(400, 'Check the payment amount, date and history. Reload before retrying.');
   const numbers = new Set<string>();
   for (const q of next.quotes) {
     if (!q.number) continue;
