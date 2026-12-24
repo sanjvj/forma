@@ -530,6 +530,20 @@ function notifyAccountChange() {
 }
 function Login() {
   const [signup, toggle] = useState(false);
+  const [match, setMatch] = useState<'empty' | 'different' | 'short' | 'matched'>('empty');
+  function compare(form: HTMLFormElement) {
+    const password = form.elements.namedItem('password') as HTMLInputElement;
+    const confirm = form.elements.namedItem('confirmation') as HTMLInputElement;
+    const state = !confirm.value
+      ? 'empty'
+      : password.value !== confirm.value
+        ? 'different'
+        : password.value.length < 10
+          ? 'short'
+          : 'matched';
+    setMatch(state);
+    return state === 'matched';
+  }
   const [pending, busy] = useState(false);
   const [error, err] = useState('');
   return (
@@ -542,11 +556,20 @@ function Login() {
       <form
         key={String(signup)}
         className="account-form"
+        onChange={(e) => {
+          if (signup) compare(e.currentTarget);
+        }}
         onSubmit={async (e) => {
           e.preventDefault();
           if (pending) return;
-          const data = Object.fromEntries(new FormData(e.currentTarget));
+          const fields = new FormData(e.currentTarget);
+          fields.delete('confirmation');
+          const data = Object.fromEntries(fields);
           if (signup) {
+            if (!compare(e.currentTarget)) {
+              e.currentTarget.querySelector<HTMLInputElement>('[name=confirmation]')?.focus();
+              return;
+            }
             const result = profile.safeParse(data);
             if (!result.success) return err(result.error.issues[0].message);
           }
@@ -564,7 +587,11 @@ function Login() {
         }}
       >
         <h2>{signup ? 'Create your studio' : 'Welcome back'}</h2>
-        {signup && <ProfileFields />}
+        {signup && (
+          <div className="signup-profile">
+            <ProfileFields />
+          </div>
+        )}
         <label>
           Email
           <input
@@ -589,9 +616,58 @@ function Login() {
           />
         </label>
         {signup && (
-          <p className="account-tip">
-            Keep your password safe. Password recovery isn’t available yet.
-          </p>
+          <>
+            <label>
+              Confirm password
+              <span className="confirm-input">
+                <input
+                  type="password"
+                  name="confirmation"
+                  autoComplete="new-password"
+                  required
+                  maxLength={128}
+                  placeholder="Re-enter your password"
+                  aria-invalid={match === 'different' || undefined}
+                  aria-describedby="match-hint"
+                />
+                {match === 'matched' && (
+                  <svg
+                    className="password-tick"
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    width="22"
+                    height="22"
+                  >
+                    <circle cx="12" cy="12" r="11" fill="currentColor" />
+                    <path
+                      d="m7 12 3.3 3.3L17 8.7"
+                      stroke="white"
+                      strokeWidth="2.2"
+                      fill="none"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                )}
+              </span>
+              <span
+                role="status"
+                id="match-hint"
+                className={match === 'matched' ? 'sr-only' : 'match-hint'}
+              >
+                {match === 'matched'
+                  ? 'Passwords match'
+                  : match === 'different'
+                    ? 'Passwords don’t match.'
+                    : match === 'short'
+                      ? 'Use at least 10 characters.'
+                      : ''}
+              </span>
+            </label>
+            <p className="account-tip">
+              Keep your password safe. Password recovery isn’t available yet.
+            </p>
+          </>
         )}
         {error && (
           <div role="alert" className="problem">
@@ -608,6 +684,7 @@ function Login() {
             disabled={pending}
             onClick={() => {
               err('');
+              setMatch('empty');
               toggle(!signup);
             }}
           >
@@ -640,7 +717,7 @@ function ProfileFields({ session }: { session?: Session }) {
           required
           autoComplete="tel"
           maxLength={25}
-          placeholder="Enter mobile number"
+          placeholder={session ? 'Enter mobile number' : 'Mobile number'}
           defaultValue={session?.mobile ?? ''}
         />
       </label>
