@@ -1,3 +1,4 @@
+import HoldButton from './HoldButton.jsx';
 import { useState, useEffect, useRef } from 'react';
 type Prompt = { title: string; detail: string; action: string; resolve: (answer: boolean) => void };
 const events = new EventTarget();
@@ -103,9 +104,19 @@ export function Feedback() {
             <button autoFocus onClick={() => finish(false)}>
               Cancel
             </button>
-            <button className="danger" onClick={() => finish(true)}>
-              {prompt.action}
-            </button>
+            {/^(Remove|Discard|Replace) /.test(prompt.action) ? (
+              <HoldButton
+                backgroundColor="var(--color-pine)"
+                doneLabel="Done"
+                onHold={() => finish(true)}
+              >
+                {'Hold to ' + prompt.action.toLowerCase()}
+              </HoldButton>
+            ) : (
+              <button className="danger" onClick={() => finish(true)}>
+                {prompt.action}
+              </button>
+            )}
           </div>
         </dialog>
       )}

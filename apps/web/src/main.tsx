@@ -33,6 +33,54 @@ import {
 } from '../../../packages/shared/src/domain.js';
 import { download } from './pdf.js';
 import './style.css';
+import FuseButton from './FuseButton.jsx';
+// Keep an archived row mounted during its undo window only.
+function ArchiveAction({
+  rowId,
+  quote,
+  pending,
+  update,
+  settle,
+}: {
+  rowId: string;
+  quote: Quote;
+  pending: Set<string>;
+  settle: () => void;
+  update: (text?: string) => void;
+}) {
+  useEffect(
+    () => () => {
+      pending.delete(rowId);
+    },
+    [pending, rowId],
+  );
+  return (
+    <FuseButton
+      background="var(--color-pine)"
+      onCommit={() => {
+        pending.add(rowId);
+        quote.archived = true;
+        update('Quotation archived');
+      }}
+      onUndo={() => {
+        pending.delete(rowId);
+        quote.archived = false;
+        update('Archive undone');
+      }}
+      onFuseEnd={() => {
+        pending.delete(rowId);
+        settle();
+      }}
+    />
+  );
+}
+// React Bits GlideSelect motion adapted for searchable, variable-height rows.
+function glide(row: HTMLButtonElement) {
+  const list = row.parentElement!;
+  list.style.setProperty('--row-top', row.offsetTop + 'px');
+  list.style.setProperty('--row-height', row.offsetHeight + 'px');
+}
+
 function Dropdown(props: React.ComponentPropsWithoutRef<'select'>) {
   const ref = React.useRef<HTMLSelectElement>(null),
     dlg = React.useRef<HTMLDialogElement>(null);
@@ -77,6 +125,13 @@ function Dropdown(props: React.ComponentPropsWithoutRef<'select'>) {
       visualViewport?.removeEventListener('resize', position);
     };
   }, [expanded, modal]);
+  React.useLayoutEffect(() => {
+    const list = dlg.current?.querySelector<HTMLElement>('.options');
+    if (!list) return;
+    list.style.removeProperty('--row-height');
+    const selected = list.querySelector<HTMLButtonElement>('button[aria-pressed=true]');
+    if (selected) glide(selected);
+  }, [expanded, query]);
   function close() {
     const box = dlg.current;
     if (modal) box?.close();
@@ -186,6 +241,8 @@ function Dropdown(props: React.ComponentPropsWithoutRef<'select'>) {
                     key={i}
                     type="button"
                     aria-pressed={x.selected}
+                    onPointerEnter={(e) => glide(e.currentTarget)}
+                    onFocus={(e) => glide(e.currentTarget)}
                     onKeyDown={(e) => {
                       if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
                         e.preventDefault();
@@ -698,9 +755,12 @@ function Studio({ s }: { s: Session }) {
       window.removeEventListener('pagehide', flush);
     };
   }, []);
+  const pending = React.useMemo(() => new Set<string>(), [page]);
+  const draftVisible = (q: Quote) => q.draft && (!q.archived || pending.has('draft-' + q.id));
+  const visible = (q: Quote) => !q.archived || pending.has(q.id);
   const people = db.people,
     personOf = (q: Quote) => people.find((p) => p.id === q.person)!,
-    records = register(db),
+    records = register(db, visible),
     amounts = records.map((x) => x.total),
     lower = Math.min(...amounts),
     upper = Math.max(...amounts);
@@ -810,7 +870,7 @@ function Studio({ s }: { s: Session }) {
     setPerson(undefined);
     update(person?.id ? 'Contact updated' : 'Contact added');
   }
-  function card(q: Quote) {
+  function card(q: Quote, saved = false) {
     return (
       <article key={q.id}>
         <div>
@@ -820,14 +880,24 @@ function Studio({ s }: { s: Session }) {
           </p>
         </div>
         <div className="actions">
-          <button
-            onClick={() => {
-              q.archived = !q.archived;
-              update(q.archived ? 'Quotation archived' : 'Quotation restored');
-            }}
-          >
-            {q.archived ? 'Restore' : 'Archive'}
-          </button>
+          {page === 'Archive' ? (
+            <button
+              onClick={() => {
+                q.archived = false;
+                update('Quotation restored');
+              }}
+            >
+              Restore
+            </button>
+          ) : (
+            <ArchiveAction
+              rowId={saved ? q.id : 'draft-' + q.id}
+              quote={q}
+              pending={pending}
+              update={update}
+              settle={() => refresh((x) => x + 1)}
+            />
+          )}
           {!q.archived && q.draft && (
             <button
               onClick={async () => {
@@ -1004,10 +1074,10 @@ function Studio({ s }: { s: Session }) {
                 <section>
                   <h2>Drafts</h2>
                   {db.quotes
-                    .filter((q) => !q.archived && q.draft)
+                    .filter((q) => draftVisible(q))
                     .slice(0, 4)
-                    .map(card)}
-                  {!db.quotes.some((q) => !q.archived && q.draft) && <p>No drafts yet.</p>}
+                    .map((q) => card(q))}
+                  {!db.quotes.some((q) => draftVisible(q)) && <p>No drafts yet.</p>}
                 </section>
               </div>
             </>
@@ -1174,8 +1244,8 @@ function Studio({ s }: { s: Session }) {
               </div>
               <section>
                 <h2>Drafts</h2>
-                {db.quotes.filter((q) => !q.archived && q.draft).map(card)}
-                {!db.quotes.some((q) => !q.archived && q.draft) && <p>No unfinished quotations.</p>}
+                {db.quotes.filter((q) => draftVisible(q)).map((q) => card(q))}
+                {!db.quotes.some((q) => draftVisible(q)) && <p>No unfinished quotations.</p>}
               </section>
               <section>
                 <h2>Saved quotations</h2>
@@ -1247,7 +1317,7 @@ function Studio({ s }: { s: Session }) {
                 >
                   Clear filters
                 </button>
-                {shown.map(({ q }) => card(q))}
+                {shown.map(({ q }) => card(q, true))}
                 {!shown.length && <p>No matching quotations.</p>}
               </section>
             </>
@@ -1265,7 +1335,7 @@ function Studio({ s }: { s: Session }) {
                         .toLowerCase()
                         .includes(search.toLowerCase()),
                   )
-                  .map(card)}
+                  .map((q) => card(q))}
                 {!db.quotes.some(
                   (q) =>
                     q.archived &&

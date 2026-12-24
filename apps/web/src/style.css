@@ -1538,3 +1538,121 @@ fieldset:disabled .select-wrap button {
     pointer-events: auto;
   }
 }
+/* FuseButton geometry and press feedback for standard actions */
+:where(main, dialog, form, .actions)
+  button:not(
+    .pick-trigger,
+    .fuse-button__face,
+    .hold-button,
+    .go-back,
+    .options button,
+    .versions button,
+    .bento > button,
+    .chart button,
+    .line-actions button,
+    .pencil,
+    [aria-label]
+  ) {
+  border-radius: 13px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  box-shadow:
+    inset 0 1px 0 #ffffff17,
+    inset 0 0 0 1px #193d3409,
+    0 2px 3px #0000000a;
+}
+button.fuse-button__face {
+  min-height: 0;
+  box-shadow: none;
+  transform: none;
+  background: transparent;
+}
+button.hold-button:hover {
+  background: var(--hb-bg);
+}
+button.hold-button {
+  max-width: 100%;
+}
+.select-wrap select.dropdown {
+  background-image: none;
+}
+.select-wrap::after {
+  content: '';
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border: solid var(--color-moss);
+  border-width: 0 1.7px 1.7px 0;
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.select-wrap:has([aria-expanded='true'])::after {
+  transform: translateY(-30%) rotate(225deg);
+}
+.options {
+  position: relative;
+  isolation: isolate;
+}
+.options::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--row-height, 0);
+  transform: translateY(var(--row-top, 0));
+  border-radius: 9px;
+  background: #dbe9de;
+  pointer-events: none;
+  transition:
+    transform 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    height 150ms ease;
+}
+.options button,
+.options button:hover,
+.options button[aria-pressed='true'] {
+  position: relative;
+  background: transparent;
+  transform: none;
+  box-shadow: none;
+  border-radius: 9px;
+}
+.options button[aria-pressed='true'] {
+  font-weight: 600;
+  background: #42725b10;
+  padding-right: 32px;
+}
+.options button[aria-pressed='true']::after {
+  content: '✓';
+  position: absolute;
+  right: 12px;
+  color: var(--color-moss);
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:enabled:active:not(
+      .pick-trigger,
+      .hold-button,
+      .fuse-button__face,
+      .options button,
+      .floating
+    ) {
+    scale: 0.97;
+  }
+  .picker.anchored:popover-open > div {
+    animation: glide-open 180ms cubic-bezier(0.23, 1, 0.32, 1);
+    transform-origin: top;
+  }
+}
+@keyframes glide-open {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .options::before,
+  .select-wrap::after {
+    transition: none;
+  }
+}

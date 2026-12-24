@@ -202,13 +202,11 @@ export const balance = (budget: number, t: number) =>
   budget
     ? (budget < t ? 'Exceeded by ' : 'Remaining ') + rs(Math.abs(budget - t))
     : 'No budget set';
-export function register(db: DB) {
-  return db.quotes
-    .filter((q) => !q.archived)
-    .flatMap((q) => {
-      const v = q.versions.at(-1);
-      return v ? [{ q, date: v.date, total: totals(v, db).total }] : [];
-    });
+export function register(db: DB, include = (q: Quote) => !q.archived) {
+  return db.quotes.filter(include).flatMap((q) => {
+    const v = q.versions.at(-1);
+    return v ? [{ q, date: v.date, total: totals(v, db).total }] : [];
+  });
 }
 
 export function duplicateSpace(v: Scope, index: number) {
