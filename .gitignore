@@ -1,0 +1,14 @@
+node_modules
+dist
+.env*
+!.env.example
+.local
+*.log
+*.pem
+*.key
+*.p12
+*.dump
+*.sql.gz
+*.pdf
+coverage/
+.DS_Store

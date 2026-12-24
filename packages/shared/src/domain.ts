@@ -1,0 +1,199 @@
+import { z } from 'zod';
+export const stages = [
+  'New enquiry',
+  'Contacted',
+  'Site visit scheduled',
+  'Requirements collected',
+  'Quotation shared',
+  'Negotiation',
+  'Converted',
+  'Lost',
+] as const;
+const str = z.string().max(500),
+  amount = z.number().min(0).max(1e10),
+  names = str.min(1);
+export const contact = z.object({
+  name: names,
+  mobile: names,
+  location: names,
+  email: z.email(),
+  stage: z.enum(stages),
+  id: z.uuid(),
+  customer: z.boolean(),
+});
+const product = z.object({ name: str, type: str, description: str, rate: amount });
+const material = z.object({
+  name: str,
+  details: str,
+  direction: z.enum(['Upgrade', 'Cost reduction']),
+  price: amount,
+});
+const unit = z.object({ name: names, basis: z.enum(['area', 'width', 'count', 'fixed']) });
+const line = product.extend({ size: str, measure: names, qty: amount, unit });
+const scope = z.object({
+  spaces: z.array(z.object({ name: str, items: z.array(line) })),
+  materials: z.array(material),
+  discount: amount,
+  mode: z.enum(['%', '₹']),
+  tax: amount.max(100),
+  date: str,
+});
+const quote = z.object({
+  id: z.uuid(),
+  name: names,
+  property: names,
+  budget: amount,
+  person: z.uuid(),
+  versions: z.array(scope),
+  draft: scope.nullable(),
+  base: z.int().min(0),
+});
+export const workspace = z.object({
+  people: z.array(contact),
+  quotes: z.array(quote),
+  products: z.array(product),
+  types: z.array(names),
+  units: z.array(unit),
+  measures: z.array(z.object({ name: names, perFoot: z.number().positive() })),
+  materials: z.array(material),
+});
+export const snapshot = z.object({ revision: z.int().nonnegative(), workspace });
+export type DB = z.infer<typeof workspace>;
+export type Person = z.infer<typeof contact>;
+export type Quote = z.infer<typeof quote>;
+export type Scope = z.infer<typeof scope>;
+export type Line = z.infer<typeof line>;
+export type Material = z.infer<typeof material>;
+export function initial(): DB {
+  return {
+    people: [],
+    quotes: [],
+    products: [
+      { name: 'Base cabinet', type: 'Cabinet', description: 'Modular base unit', rate: 2200 },
+      { name: 'Wall shelf', type: 'Open cabinet', description: 'Open shelving', rate: 1450 },
+      { name: 'Wardrobe', description: 'Hinged shutters', type: 'Cabinet', rate: 1850 },
+    ],
+    types: ['Cabinet', 'Open cabinet'],
+    units: [
+      { name: 'sq.ft', basis: 'area' },
+      { name: 'pcs', basis: 'count' },
+      { name: 'lump sum', basis: 'fixed' },
+      { name: 'number', basis: 'count' },
+      { name: 'rft', basis: 'width' },
+    ],
+    measures: [
+      { name: 'mm', perFoot: 304.8 },
+      { name: 'ft', perFoot: 1 },
+    ],
+    materials: ['18 mm plywood', 'Matte laminate', 'Soft-close hinges'].map((name) => ({
+      name,
+      direction: 'Upgrade',
+      details: 'Included in base price',
+      price: 0,
+    })),
+  };
+}
+export const today = () => {
+  const n = new Date();
+  return new Date(+n - 60000 * n.getTimezoneOffset()).toISOString().slice(0, 10);
+};
+export function blank(db: DB): Scope {
+  return {
+    spaces: [],
+    materials: structuredClone(db.materials),
+    discount: 0,
+    mode: '%',
+    tax: 0,
+    date: today(),
+  };
+}
+export function newLine(db: DB): Line {
+  return {
+    name: '',
+    type: '',
+    description: '',
+    qty: 1,
+    rate: 0,
+    size: '',
+    measure: 'mm',
+    unit: { ...db.units[0] },
+  };
+}
+export const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+export function calculate(l: Line, db: DB) {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*[xX×*]\s*(\d+(?:\.\d+)?)\s*$/.exec(l.size);
+  const f = db.measures.find((m) => m.name === l.measure)?.perFoot ?? 0;
+  const h = match && f ? Number(match[1]) / f : 0,
+    w = match && f ? Number(match[2]) / f : 0;
+  const b = l.unit.basis,
+    value = b === 'area' ? h * w : b === 'width' ? w : 1;
+  const money = round(value * (b === 'fixed' ? 1 : l.qty) * l.rate);
+  const valid = value > 0 && Number.isFinite(money) && money < 1e12 && l.qty > 0 && !!l.name.trim();
+  return { valid, value, amount: valid ? money : 0 };
+}
+export function totals(v: Scope, db: DB) {
+  const rooms = v.spaces.map((s) =>
+    round(s.items.reduce((a, l) => a + calculate(l, db).amount, 0)),
+  );
+  const base = round(rooms.reduce((a, b) => a + b, 0));
+  const materials = round(
+    v.materials.reduce((a, m) => a + (m.direction === 'Upgrade' ? 1 : -1) * m.price, 0),
+  );
+  const subtotal = round(base + materials),
+    discount = round(v.mode === '%' ? (subtotal * v.discount) / 100 : v.discount),
+    taxable = round(subtotal - discount),
+    tax = round((taxable * v.tax) / 100);
+  const valid =
+    !!v.spaces.length &&
+    v.spaces.every(
+      (s) => s.name.trim() && s.items.length && s.items.every((l) => calculate(l, db).valid),
+    ) &&
+    taxable >= 0 &&
+    subtotal >= 0 &&
+    (v.mode !== '%' || v.discount <= 100);
+  return {
+    rooms,
+    base,
+    materials,
+    subtotal,
+    discount,
+    taxable,
+    tax,
+    total: round(taxable + tax),
+    valid,
+  };
+}
+export function convert(p: Person) {
+  p.customer = true;
+  p.stage = 'Converted';
+}
+export function commit(db: DB, q: Quote, same: boolean) {
+  const v = q.draft,
+    p = db.people.find((p) => p.id === q.person);
+  if (!v || !p || !totals(v, db).valid || (same && !q.versions[q.base - 1]))
+    throw Error('Complete all spaces and check prices first.');
+  v.date = today();
+  if (same) q.versions[q.base - 1] = v;
+  else q.versions.push(v);
+  if (!p.customer) convert(p);
+  q.draft = null;
+  q.base = 0;
+}
+export function copyScope(v: Scope, discount: boolean, tax: boolean) {
+  const c = structuredClone(v);
+  if (!discount) c.discount = 0;
+  if (!tax) c.tax = 0;
+  c.date = today();
+  return c;
+}
+export const rs = (n: number) => '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+export const balance = (budget: number, t: number) =>
+  budget
+    ? (budget < t ? 'Exceeded by ' : 'Remaining ') + rs(Math.abs(budget - t))
+    : 'No budget set';
+export function register(db: DB) {
+  return db.quotes.flatMap((q) => {
+    const v = q.versions.at(-1);
+    return v ? [{ q, date: v.date, total: totals(v, db).total }] : [];
+  });
+}

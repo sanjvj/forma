@@ -1,0 +1,1422 @@
+import React, { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { z } from 'zod';
+import {
+  type DB,
+  type Quote,
+  type Person,
+  type Material,
+  type Line,
+  type Scope,
+  register,
+  stages,
+  snapshot,
+  rs,
+  commit,
+  copyScope,
+  blank,
+  newLine,
+  convert,
+  totals,
+  balance,
+  calculate,
+} from '../../../packages/shared/src/domain.js';
+import { download } from './pdf.js';
+import './style.css';
+function Dropdown(props: React.ComponentPropsWithoutRef<'select'>) {
+  return <select {...props} className="dropdown" />;
+}
+
+function ContactDialog({
+  children,
+  close,
+  title,
+}: {
+  children: React.ReactNode;
+  close: () => void;
+  title: string;
+}) {
+  const ref = React.useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current!;
+    d.showModal();
+    d.querySelector('input')?.focus();
+    return () => d.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="contact-title"
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+    >
+      <div className="dialog-body">
+        <div className="between">
+          <h2 id="contact-title">{title}</h2>
+          <button aria-label="Close" onClick={close}>
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+function SpaceTitle({
+  name,
+  change,
+  locked,
+}: {
+  name: string;
+  change: (name: string) => void;
+  locked: boolean;
+}) {
+  const [editing, edit] = useState(!name),
+    original = React.useRef(name);
+  if (locked || !editing)
+    return (
+      <div className="room-title">
+        <h2>{name}</h2>
+        {!locked && (
+          <button
+            className="pencil"
+            onClick={() => {
+              original.current = name;
+              edit(true);
+            }}
+            aria-label={'Edit ' + name}
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+            >
+              <path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4" />
+            </svg>
+            Edit
+          </button>
+        )}
+      </div>
+    );
+  return (
+    <div className="room-title">
+      <input
+        autoFocus
+        className="space"
+        aria-label="Space name"
+        placeholder="Space name, e.g. Kitchen"
+        value={name}
+        onChange={(e) => change(e.target.value)}
+        onBlur={() => {
+          if (name.trim()) {
+            change(name.trim());
+            edit(false);
+          } else if (original.current) {
+            change(original.current);
+            edit(false);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape' && original.current) {
+            change(original.current);
+            edit(false);
+          }
+        }}
+      />
+      <button
+        className="pencil"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          if (name.trim()) {
+            change(name.trim());
+            edit(false);
+          }
+        }}
+      >
+        Done
+      </button>
+    </div>
+  );
+}
+
+const schema = snapshot.extend({ email: z.email(), account: z.uuid() });
+type Session = z.infer<typeof schema>;
+async function api(path: string, data?: unknown) {
+  const res = await fetch('/api/' + path, {
+    method: data ? (path === 'workspace' ? 'PUT' : 'POST') : 'GET',
+    headers: { 'Content-Type': 'application/json', 'X-Forma': '1' },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  if (res.status === 401 && data && path === 'workspace') location.reload();
+  const json: unknown = await res.json();
+  if (!res.ok) throw Error(z.object({ error: z.string() }).parse(json).error);
+  return json;
+}
+const fields = (e: React.FormEvent<HTMLFormElement>) => {
+  e.preventDefault();
+  return Object.fromEntries(
+    [...new FormData(e.currentTarget)].map(([k, v]) => [k, String(v).trim()]),
+  );
+};
+const uid = () => crypto.randomUUID();
+function Login() {
+  const [signup, toggle] = useState(false),
+    [error, err] = useState(''),
+    [pending, busy] = useState(false);
+  return (
+    <main className="login">
+      <div className="hero">
+        <small>FORMA　 /　 INTERIOR STUDIO</small>
+        <h1>Room by room.</h1>
+        <p>One place for your clients and quotations.</p>
+      </div>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          busy(true);
+          try {
+            await api(
+              signup ? 'signup' : 'login',
+              Object.fromEntries(new FormData(e.currentTarget)),
+            );
+            location.replace(location.pathname);
+            location.reload();
+          } catch (x) {
+            err(String(x));
+            busy(false);
+          }
+        }}
+      >
+        <h2>{signup ? 'Create your studio' : 'Welcome back'}</h2>
+        <label>
+          Email
+          <input required type="email" name="email" />
+        </label>
+        <label>
+          Password
+          <input
+            required
+            name="password"
+            type="password"
+            minLength={10}
+            placeholder="At least 10 characters"
+          />
+        </label>
+        <p role="alert">{error}</p>
+        <button className="primary" disabled={pending}>
+          {pending ? 'Working…' : signup ? 'Create account' : 'Sign in'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            toggle(!signup);
+            err('');
+          }}
+        >
+          {signup ? 'Back to sign in' : 'Create account'}
+        </button>
+      </form>
+    </main>
+  );
+}
+function Start() {
+  const [s, set] = useState<Session>(),
+    [error, err] = useState('');
+  useEffect(() => {
+    api('workspace')
+      .then((x) => set(schema.parse(x)))
+      .catch((x) => err(String(x)));
+  }, []);
+  if (error)
+    return error.includes('Sign in') ? (
+      <Login />
+    ) : (
+      <main>
+        {error}
+        <button onClick={() => location.reload()}>Retry</button>
+      </main>
+    );
+  return s ? <Studio s={s} /> : <main className="hero">Opening studio…</main>;
+}
+function Num({
+  v,
+  set,
+  label,
+  max = 1e10,
+}: {
+  v: number;
+  set: (n: number) => void;
+  label: string;
+  max?: number;
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        type="number"
+        inputMode="decimal"
+        min={0}
+        max={max}
+        step="any"
+        value={v || ''}
+        placeholder="0"
+        onChange={(e) => set(Math.min(max, Math.max(0, +e.target.value)))}
+      />
+    </label>
+  );
+}
+function Studio({ s }: { s: Session }) {
+  const db = s.workspace,
+    [page, go] = useState('Dashboard'),
+    [status, setStatus] = useState('Saved'),
+    [error, err] = useState(''),
+    [active, select] = useState<Quote>(),
+    [version, ver] = useState(0),
+    [target, setTarget] = useState(''),
+    [source, copy] = useState<Scope>(),
+    [person, setPerson] = useState<Person>(),
+    [search, find] = useState(''),
+    [from, start] = useState(''),
+    [to, end] = useState(''),
+    [lo, min] = useState<number>(),
+    [hi, max] = useState<number>(),
+    [, refresh] = useState(0);
+  const queue = React.useRef({ running: false, dirty: false, timer: 0 });
+  const persist = async () => {
+    const state = queue.current;
+    if (state.running || !state.dirty) return;
+    state.running = true;
+    state.dirty = false;
+    try {
+      await api('workspace', s);
+      s.revision++;
+      state.running = false;
+      if (state.dirty) void persist();
+      else setStatus('Saved');
+    } catch (x) {
+      state.dirty = true;
+      state.running = false;
+      err(String(x));
+      setStatus('Retry');
+    }
+  };
+  const update = () => {
+    refresh((x) => x + 1);
+    const state = queue.current;
+    state.dirty = true;
+    setStatus('Saving…');
+    clearTimeout(state.timer);
+    state.timer = window.setTimeout(persist, 260);
+  };
+  useEffect(() => {
+    function warn(e: BeforeUnloadEvent) {
+      if (queue.current.dirty || queue.current.running) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
+  const people = db.people,
+    personOf = (q: Quote) => people.find((p) => p.id === q.person)!,
+    records = register(db),
+    amounts = records.map((x) => x.total),
+    lower = Math.min(...amounts),
+    upper = Math.max(...amounts);
+  function nav(name: string) {
+    go(name);
+    find('');
+    setPerson(undefined);
+    window.scrollTo(0, 0);
+  }
+  function open(q: Quote, n = 0) {
+    select(q);
+    ver(n);
+    nav('Editor');
+  }
+  function create(id = '', v?: Scope) {
+    setTarget(id);
+    copy(v);
+    nav('New quotation');
+  }
+  function make(e: React.FormEvent<HTMLFormElement>) {
+    const a = fields(e);
+    const q: Quote = {
+      person: a.person,
+      name: a.name,
+      property: a.property,
+      budget: +a.budget,
+      id: uid(),
+      draft: source ? copyScope(source, !!a.discount, !!a.tax) : blank(db),
+      versions: [],
+      base: 0,
+    };
+    if (!q.name || !q.property) return err('Enter the project name and property type.');
+    db.quotes.unshift(q);
+    update();
+    open(q);
+  }
+  function stagesForm(e: React.FormEvent<HTMLFormElement>) {
+    const a = fields(e),
+      stage = stages.find((x) => x === a.stage)!;
+    if (!a.name || !a.mobile || !a.location) return err('Complete the contact fields.');
+    const p = {
+      name: a.name,
+      email: a.email,
+      location: a.location,
+      mobile: a.mobile,
+      stage,
+      customer: page === 'Customers' || stage === 'Converted',
+      id: person?.id || uid(),
+    };
+    if (person?.id) Object.assign(person, p);
+    else people.unshift(p);
+    setPerson(undefined);
+    update();
+  }
+  function card(q: Quote) {
+    return (
+      <article key={q.id}>
+        <div>
+          <b>{q.name}</b>
+          <p>
+            {personOf(q).name} · {q.property}
+          </p>
+        </div>
+        <div className="actions">
+          {q.draft && <button onClick={() => open(q)}>Resume draft</button>}
+          {q.versions.length > 0 && (
+            <button onClick={() => open(q, q.versions.length)}>
+              V{q.versions.length} · {rs(totals(q.versions.at(-1)!, db).total)}
+            </button>
+          )}
+        </div>
+      </article>
+    );
+  }
+  const contactList = people.filter(
+    (x) =>
+      x.customer === (page === 'Customers') &&
+      [x.name, x.mobile, x.email, x.location]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  );
+  const filter = (
+    <input
+      aria-label="Search"
+      placeholder="Search…"
+      value={search}
+      onChange={(e) => find(e.target.value)}
+    />
+  );
+  const shown = records.filter(
+    ({ date, q, total }) =>
+      (!from || date >= from) &&
+      (!to || date <= to) &&
+      total >= (lo ?? lower) &&
+      total <= (hi ?? upper) &&
+      (q.name + ' ' + personOf(q).name).toLowerCase().includes(search.toLowerCase()),
+  );
+  const pages = ['Dashboard', 'Leads', 'Customers', 'Quotation'];
+  return (
+    <>
+      <header>
+        <strong>◫ Forma</strong>
+        <nav>
+          {pages.map((p) => (
+            <button
+              key={p}
+              className={
+                p === page || (p === 'Quotation' && ['Editor', 'New quotation'].includes(page))
+                  ? 'on'
+                  : ''
+              }
+              onClick={() => nav(p)}
+            >
+              {p}
+            </button>
+          ))}
+        </nav>
+        <button className="settings" onClick={() => nav('Studio settings')}>
+          ⚙ Studio settings
+        </button>
+      </header>
+      <main>
+        <div className="between">
+          <small>{s.email}</small>
+          <span role="status">{status}</span>
+        </div>
+        {error && (
+          <section role="alert">
+            {error}{' '}
+            <button
+              onClick={() => {
+                err('');
+                void persist();
+              }}
+            >
+              {status === 'Retry' ? 'Retry save' : 'Dismiss'}
+            </button>
+          </section>
+        )}
+        {page === 'Dashboard' && (
+          <>
+            <div className="hero">
+              <small>YOUR WORKSPACE</small>
+              <h1>Studio overview</h1>
+              <button className="primary" onClick={() => create()}>
+                ＋ New quotation
+              </button>
+            </div>
+            <div className="bento">
+              {pages.slice(1).map((p, i) => (
+                <button key={p} onClick={() => nav(p)}>
+                  <small>{p} ↗</small>
+                  <h2>
+                    {i === 2
+                      ? records.length
+                      : people.filter((x) => x.customer === (i === 1)).length}
+                  </h2>
+                </button>
+              ))}
+              <section className="chart">
+                <small>Saved quotations · latest version</small>
+                <h2>{rs(amounts.reduce((a, b) => a + b, 0))}</h2>
+                {records.slice(0, 5).map(({ q, total }) => (
+                  <button key={q.id} onClick={() => open(q, q.versions.length)}>
+                    <div className="between">
+                      {q.name}
+                      <b>{rs(total)}</b>
+                    </div>
+                    <progress max={upper || 1} value={total} />
+                  </button>
+                ))}
+                {!records.length && <p>Save your first quotation to compare project values.</p>}
+              </section>
+              <section>
+                <h2>Drafts</h2>
+                {db.quotes
+                  .filter((q) => q.draft)
+                  .slice(0, 4)
+                  .map(card)}
+                {!db.quotes.some((q) => q.draft) && <p>No drafts yet.</p>}
+              </section>
+            </div>
+          </>
+        )}
+        {['Leads', 'Customers'].includes(page) && (
+          <>
+            <div className="between">
+              <h1>{page}</h1>
+              <button
+                className="primary"
+                onClick={() =>
+                  setPerson({
+                    id: '',
+                    name: '',
+                    email: '',
+                    mobile: '',
+                    location: '',
+                    stage: page === 'Leads' ? 'New enquiry' : 'Converted',
+                    customer: page === 'Customers',
+                  })
+                }
+              >
+                ＋ Add {page === 'Leads' ? 'lead' : 'customer'}
+              </button>
+            </div>
+            {person && (
+              <ContactDialog
+                close={() => setPerson(undefined)}
+                title={(person.id ? 'Edit ' : 'New ') + (page === 'Leads' ? 'lead' : 'customer')}
+              >
+                <form key={person.id} onSubmit={stagesForm}>
+                  <div className="grid">
+                    {(['name', 'mobile', 'location', 'email'] as const).map((k) => (
+                      <label key={k}>
+                        {k}
+                        <input
+                          required
+                          name={k}
+                          type={k === 'email' ? 'email' : k === 'mobile' ? 'tel' : 'text'}
+                          pattern={k === 'email' ? undefined : '.*\\S.*'}
+                          defaultValue={person[k]}
+                        />
+                      </label>
+                    ))}
+                    <label>
+                      Stage
+                      <Dropdown name="stage" defaultValue={person.stage}>
+                        {stages.map((x) => (
+                          <option key={x}>{x}</option>
+                        ))}
+                      </Dropdown>
+                    </label>
+                  </div>
+                  <div className="actions">
+                    <button className="primary">Save contact</button>
+                    <button type="button" onClick={() => setPerson(undefined)}>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              </ContactDialog>
+            )}
+            <section>
+              {filter}
+              {contactList.map((x) => (
+                <article key={x.id}>
+                  <div>
+                    <b>{x.name}</b> · {x.stage}
+                    <p>
+                      {x.mobile} · {x.location} · {x.email}
+                    </p>
+                  </div>
+                  <div className="actions">
+                    <button onClick={() => setPerson(x)}>Edit</button>
+                    {!x.customer && (
+                      <button
+                        onClick={() => {
+                          convert(x);
+                          update();
+                        }}
+                      >
+                        Convert to customer
+                      </button>
+                    )}
+                    <button className="primary" onClick={() => create(x.id)}>
+                      Make quotation
+                    </button>
+                  </div>
+                </article>
+              ))}
+              {!contactList.length && <p>No matching contacts. Add a contact to get started.</p>}
+            </section>
+          </>
+        )}
+        {page === 'New quotation' && (
+          <>
+            <h1>{source ? 'Copy quotation' : 'New quotation'}</h1>
+            <form onSubmit={make}>
+              <label>
+                Customer or lead
+                <Dropdown
+                  name="person"
+                  value={target}
+                  required
+                  onChange={(e) => setTarget(e.target.value)}
+                >
+                  <option value="">Choose a contact</option>
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} · {p.location} · {p.customer ? 'Customer' : 'Lead'}
+                    </option>
+                  ))}
+                </Dropdown>
+              </label>
+              {people
+                .filter((x) => x.id === target)
+                .map((x) => (
+                  <p key={x.id}>
+                    {x.mobile} · {x.email} · {x.location}
+                    {!x.customer ? ' · Converts on first save' : ''}
+                  </p>
+                ))}
+              <button type="button" onClick={() => nav('Customers')}>
+                Add customer
+              </button>
+              <div className="grid">
+                <label>
+                  Project name
+                  <input name="name" required />
+                </label>
+                <label>
+                  Property type
+                  <input name="property" placeholder="2BHK" required />
+                </label>
+                <label>
+                  Budget ₹<input type="number" min="0" step="any" name="budget" required />
+                </label>
+              </div>
+              {source &&
+                ['discount', 'tax'].map((k) => (
+                  <label key={k}>
+                    <input type="checkbox" name={k} /> Copy {k}
+                  </label>
+                ))}
+              <button className="primary">Create draft</button>
+            </form>
+          </>
+        )}
+        {page === 'Quotation' && (
+          <>
+            <div className="between">
+              <h1>Quotations</h1>
+              <button className="primary" onClick={() => create()}>
+                ＋ New quotation
+              </button>
+            </div>
+            <section>
+              <h2>Drafts</h2>
+              {db.quotes.filter((q) => q.draft).map(card)}
+              {!db.quotes.some((q) => q.draft) && <p>No unfinished quotations.</p>}
+            </section>
+            <section>
+              <h2>Saved quotations</h2>
+              <div className="grid">
+                {filter}
+                <label>
+                  From
+                  <input type="date" value={from} onChange={(e) => start(e.target.value)} />
+                </label>
+                <label>
+                  To
+                  <input type="date" value={to} onChange={(e) => end(e.target.value)} />
+                </label>
+                {records.length > 0 && (
+                  <>
+                    <label>
+                      Min {rs(lo ?? lower)}
+                      <input
+                        type="range"
+                        step="any"
+                        min={lower}
+                        max={upper}
+                        value={lo ?? lower}
+                        onChange={(e) => min(+e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Max {rs(hi ?? upper)}
+                      <input
+                        type="range"
+                        step="any"
+                        min={lower}
+                        max={upper}
+                        value={hi ?? upper}
+                        onChange={(e) => max(+e.target.value)}
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+              <button
+                onClick={() => {
+                  min(500000);
+                  max(1000000);
+                }}
+              >
+                ₹5–10 lakh
+              </button>
+              <button
+                onClick={() => {
+                  min(undefined);
+                  max(undefined);
+                  start('');
+                  end('');
+                  find('');
+                }}
+              >
+                Clear filters
+              </button>
+              {shown.map(({ q }) => card(q))}
+              {!shown.length && <p>No matching quotations.</p>}
+            </section>
+          </>
+        )}
+        {page === 'Editor' && active && (
+          <Editor
+            key={active.id + ':' + version}
+            db={db}
+            q={active}
+            n={version}
+            update={update}
+            open={open}
+            create={create}
+            error={err}
+          />
+        )}
+        {page === 'Studio settings' && (
+          <Settings
+            db={db}
+            update={update}
+            logout={async () => {
+              if (status !== 'Saved') return err('Finish saving before signing out.');
+              try {
+                await api('logout', {});
+                location.reload();
+              } catch (x) {
+                err(String(x));
+              }
+            }}
+          />
+        )}
+      </main>
+    </>
+  );
+}
+type Change = () => void;
+function Materials({ items, update }: { items: Material[]; update: Change }) {
+  return (
+    <section>
+      <div className="between">
+        <h2>Materials & specifications</h2>
+        <button
+          onClick={() => {
+            items.push({ name: '', details: '', direction: 'Upgrade', price: 0 });
+            update();
+          }}
+        >
+          ＋ Material
+        </button>
+      </div>
+      {items.map((m, k) => (
+        <div className="grid material" key={k}>
+          <label>
+            Material
+            <input
+              value={m.name}
+              onChange={(e) => {
+                m.name = e.target.value;
+                update();
+              }}
+            />
+          </label>
+          <label>
+            Specification
+            <input
+              value={m.details}
+              onChange={(e) => {
+                m.details = e.target.value;
+                update();
+              }}
+            />
+          </label>
+          <label>
+            Adjustment
+            <Dropdown
+              value={m.direction}
+              onChange={(e) => {
+                m.direction = e.target.value === 'Upgrade' ? 'Upgrade' : 'Cost reduction';
+                update();
+              }}
+            >
+              <option>Upgrade</option>
+              <option>Cost reduction</option>
+            </Dropdown>
+          </label>
+          <Num
+            label="Amount ₹"
+            v={m.price}
+            set={(v) => {
+              m.price = v;
+              update();
+            }}
+          />
+          <button
+            aria-label="Remove material"
+            onClick={() => {
+              items.splice(k, 1);
+              update();
+            }}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
+type Kind = 'component' | 'measure' | 'unit' | 'type';
+function ChoiceForm({
+  kind: k,
+  db,
+  l,
+  close,
+  update,
+}: {
+  kind: Kind;
+  db: DB;
+  l?: Line;
+  close: Change;
+  update: Change;
+}) {
+  const [issue, err] = useState('');
+  return (
+    <form
+      className="choice"
+      onSubmit={(e) => {
+        const f = fields(e),
+          name = f.name;
+        if (!name || name === '__add') return err('Enter a name.');
+        const labels = {
+          component: db.products.map((p) => p.name),
+          type: db.types,
+          unit: db.units.map((x) => x.name),
+          measure: db.measures.map((x) => x.name),
+        };
+        if (labels[k].some((s) => s.toLowerCase() === name.toLowerCase()))
+          return err('Already available. Choose it from the list.');
+        if (k === 'component') {
+          const product = { name, type: f.type, description: f.description, rate: Number(f.rate) };
+          db.products.push(product);
+          if (l) Object.assign(l, product);
+        }
+        if (k === 'type') {
+          db.types.push(name);
+          const product = db.products.find((x) => x.name === f.parent);
+          if (product) product.type = name;
+          if (l) l.type = name;
+        }
+        if (k === 'measure') {
+          db.measures.push({ name, perFoot: Number(f.perFoot) });
+          if (l) l.measure = name;
+        }
+        if (k === 'unit') {
+          const basis = f.basis;
+          if (basis !== 'area' && basis !== 'width' && basis !== 'fixed' && basis !== 'count')
+            return;
+          db.units.push({ name, basis });
+          if (l) l.unit = { name, basis };
+        }
+        close();
+        update();
+      }}
+    >
+      <b>New {k === 'measure' ? 'size unit' : k}</b>
+      <div className="grid">
+        <label>
+          Name
+          <input name="name" required maxLength={120} />
+        </label>
+        {k === 'component' && (
+          <>
+            <label>
+              Description
+              <input name="description" />
+            </label>
+            <label>
+              Default type
+              <Dropdown name="type">
+                <option value="">None</option>
+                {db.types.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </Dropdown>
+            </label>
+            <label>
+              Default unit price ₹
+              <input required type="number" name="rate" min="0" max="10000000000" step="0.01" />
+            </label>
+          </>
+        )}
+        {k === 'type' && (
+          <label>
+            Set as default for
+            <Dropdown name="parent">
+              <option value="">No component</option>
+              {db.products.map((p) => (
+                <option key={p.name}>{p.name}</option>
+              ))}
+            </Dropdown>
+          </label>
+        )}
+        {k === 'measure' && (
+          <label>
+            Units per foot
+            <input type="number" required name="perFoot" min="0.000001" step="any" />
+          </label>
+        )}
+        {k === 'unit' && (
+          <label>
+            Pricing basis
+            <Dropdown name="basis">
+              <option value="count">Count</option>
+              <option value="area">Area</option>
+              <option value="width">Running width</option>
+              <option value="fixed">Fixed price</option>
+            </Dropdown>
+          </label>
+        )}
+      </div>
+      {issue && <p>{issue}</p>}
+      <button className="primary">Add to studio</button>
+      <button type="button" onClick={close}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+function Settings({ db, update, logout }: { db: DB; update: Change; logout: () => void }) {
+  const [kind, setKind] = useState<Kind>();
+  return (
+    <>
+      <div className="between">
+        <h1>Studio settings</h1>
+        <button onClick={logout}>Sign out</button>
+      </div>
+      <p>Illustrative rates and materials. Changes apply to future selections only.</p>
+      <section>
+        <h2>Component defaults</h2>
+        {db.products.map((p, k) => (
+          <div key={k} className="grid">
+            <label>
+              Component
+              <input
+                value={p.name}
+                onChange={(e) => {
+                  p.name = e.target.value;
+                  update();
+                }}
+              />
+            </label>
+            <label>
+              Description
+              <input
+                value={p.description}
+                onChange={(e) => {
+                  p.description = e.target.value;
+                  update();
+                }}
+              />
+            </label>
+            <label>
+              Default type
+              <Dropdown
+                value={p.type}
+                onChange={(e) => {
+                  p.type = e.target.value;
+                  update();
+                }}
+              >
+                <option value="">None</option>
+                {db.types.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </Dropdown>
+            </label>
+            <Num
+              label="Unit price ₹"
+              v={p.rate}
+              set={(n) => {
+                p.rate = n;
+                update();
+              }}
+            />
+          </div>
+        ))}
+        {(['component', 'type', 'measure', 'unit'] as const).map((k) => (
+          <button
+            key={k}
+            onClick={() => {
+              setKind(k);
+              update();
+            }}
+          >
+            ＋ {k}
+          </button>
+        ))}
+        {kind && (
+          <ChoiceForm
+            key={kind}
+            kind={kind}
+            db={db}
+            close={() => setKind(undefined)}
+            update={update}
+          />
+        )}
+        <p>
+          Billing units · {db.units.map((u) => u.name).join(', ')}　 Dimensions ·{' '}
+          {db.measures.map((m) => m.name).join(', ')}
+        </p>
+      </section>
+      <Materials items={db.materials} update={update} />
+    </>
+  );
+}
+function Item({ l, db, update, remove }: { l: Line; db: DB; update: Change; remove: Change }) {
+  const [kind, setKind] = useState<Kind>();
+  const c = calculate(l, db);
+  function choice(k: 'component' | 'type' | 'unit' | 'measure', value: string, a: string[]) {
+    return (
+      <Dropdown
+        aria-label={k}
+        value={value}
+        onChange={(e) => {
+          const x = e.target.value;
+          if (x === '__add') return setKind(k);
+          else if (k === 'component')
+            Object.assign(
+              l,
+              db.products.find((p) => p.name === x),
+            );
+          else if (k === 'unit') l.unit = { ...db.units.find((u) => u.name === x)! };
+          else l[k] = x;
+          update();
+        }}
+      >
+        <option value="__add">＋ Add new</option>
+        <option value="" disabled={k !== 'type'}>
+          Select
+        </option>
+        {Array.from(new Set([...a, value]))
+          .filter(Boolean)
+          .map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+      </Dropdown>
+    );
+  }
+  return (
+    <div className="line">
+      <label>
+        Component
+        {choice(
+          'component',
+          l.name,
+          db.products.map((p) => p.name),
+        )}
+        <input
+          aria-label="Description"
+          placeholder="Description"
+          value={l.description}
+          onChange={(e) => {
+            l.description = e.target.value;
+            update();
+          }}
+        />
+      </label>
+      <label>Type{choice('type', l.type, db.types)}</label>
+      <label>
+        Height × width
+        <input
+          placeholder="2400 × 600"
+          value={l.size}
+          onChange={(e) => {
+            l.size = e.target.value;
+            update();
+          }}
+        />
+      </label>
+      <label>
+        Size unit
+        {choice(
+          'measure',
+          l.measure,
+          db.measures.map((m) => m.name),
+        )}
+      </label>
+      <label>
+        Value<output>{Number(c.value.toFixed(3)) || '—'}</output>
+      </label>
+      {l.unit.basis === 'fixed' ? (
+        <label>
+          Qty<output>1</output>
+        </label>
+      ) : (
+        <Num
+          label="Qty"
+          v={l.qty}
+          set={(x) => {
+            l.qty = x;
+            update();
+          }}
+        />
+      )}
+      <label>
+        Unit
+        {choice(
+          'unit',
+          l.unit.name,
+          db.units.map((u) => u.name),
+        )}
+      </label>
+      <Num
+        label="Unit price ₹"
+        v={l.rate}
+        set={(x) => {
+          l.rate = x;
+          update();
+        }}
+      />
+      <label>
+        Amount<output>{c.valid ? rs(c.amount) : 'Incomplete'}</output>
+      </label>
+      <button aria-label="Remove component" onClick={remove}>
+        ×
+      </button>
+      {kind && (
+        <ChoiceForm
+          key={kind}
+          kind={kind}
+          db={db}
+          l={l}
+          close={() => setKind(undefined)}
+          update={update}
+        />
+      )}
+    </div>
+  );
+}
+function Editor({
+  db,
+  q,
+  n,
+  update,
+  open,
+  create,
+  error,
+}: {
+  db: DB;
+  q: Quote;
+  n: number;
+  update: Change;
+  open: (q: Quote, n?: number) => void;
+  create: (id: string, v: Scope) => void;
+  error: (s: string) => void;
+}) {
+  const v = n ? q.versions[n - 1] : q.draft!,
+    p = db.people.find((x) => x.id === q.person)!,
+    t = totals(v, db);
+  const [show, set] = useState(true);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => set(!entry.isIntersecting));
+    observer.observe(document.getElementById('summary')!);
+    return () => observer.disconnect();
+  }, []);
+  function start(empty: boolean) {
+    if (q.draft && !confirm('Replace the current unfinished draft?')) return;
+    q.draft = empty ? blank(db) : structuredClone(v);
+    q.base = empty ? 0 : n;
+    update();
+    open(q);
+  }
+  function store(same: boolean) {
+    try {
+      commit(db, q, same);
+      update();
+      open(q, q.versions.indexOf(v) + 1);
+    } catch (x) {
+      error(String(x));
+    }
+  }
+  return (
+    <>
+      <div className="hero">
+        <small>
+          {q.property} / {n ? 'VERSION ' + n : q.base ? 'DRAFT FROM V' + q.base : 'DRAFT'}
+        </small>
+        <h1>{q.name}</h1>
+        <p>
+          {p.name} · {p.location} · {p.mobile} · {p.email}
+        </p>
+        <b>
+          Budget {rs(q.budget)} · {balance(q.budget, t.total)}
+        </b>
+      </div>
+      <div className="between">
+        <div>
+          {q.draft && <button onClick={() => open(q)}>Draft</button>}
+          {q.versions.map((_, k) => (
+            <button className={k + 1 === n ? 'primary' : ''} key={k} onClick={() => open(q, k + 1)}>
+              V{k + 1}
+            </button>
+          ))}
+        </div>
+        {!n ? (
+          <button
+            className="primary"
+            onClick={() => {
+              v.spaces.push({ name: '', items: [newLine(db)] });
+              update();
+              requestAnimationFrame(() => {
+                const a = document.querySelectorAll<HTMLInputElement>('.space');
+                a[a.length - 1]?.focus();
+              });
+            }}
+          >
+            ＋ Add space
+          </button>
+        ) : (
+          <div className="actions">
+            <button onClick={() => start(false)}>Edit V{n}</button>
+            <button onClick={() => start(true)}>Blank version</button>
+            <button onClick={() => create('', v)}>Copy quotation</button>
+            <button
+              className="primary"
+              onClick={() => download(db, q, v, n).catch((x) => error(String(x)))}
+            >
+              Save as PDF
+            </button>
+          </div>
+        )}
+      </div>
+      <fieldset disabled={!!n}>
+        {!v.spaces.length && (
+          <section>
+            Start with <b>＋ Add space</b> to enter your first room.
+          </section>
+        )}
+        {v.spaces.map((space, i) => (
+          <section key={i}>
+            <div className="between">
+              <SpaceTitle
+                name={space.name}
+                change={(value) => {
+                  space.name = value;
+                  update();
+                }}
+                locked={!!n}
+              />
+              {!n && (
+                <button
+                  className="remove-space"
+                  onClick={() => {
+                    if (confirm('Remove this space and its items?')) {
+                      v.spaces.splice(i, 1);
+                      update();
+                    }
+                  }}
+                >
+                  Remove space
+                </button>
+              )}
+            </div>
+            {space.items.map((l, j) => (
+              <Item
+                key={j}
+                l={l}
+                db={db}
+                update={update}
+                remove={() => {
+                  space.items.splice(j, 1);
+                  update();
+                }}
+              />
+            ))}
+            <div className="between">
+              {!n && (
+                <button
+                  onClick={(e) => {
+                    const box = e.currentTarget.closest('section');
+                    space.items.push(newLine(db));
+                    update();
+                    requestAnimationFrame(() => {
+                      const a = box?.querySelectorAll<HTMLSelectElement>('[aria-label=component]');
+                      a?.[a.length - 1]?.focus();
+                    });
+                  }}
+                >
+                  ＋ Add item
+                </button>
+              )}
+              <b>Space subtotal　{rs(t.rooms[i])}</b>
+            </div>
+          </section>
+        ))}
+        <Materials items={v.materials} update={update} />
+        <div id="summary">
+          <section className="adjust">
+            <h2>Discount &amp; tax</h2>
+            <div className="adjust-inputs">
+              <label>
+                Discount method
+                <Dropdown
+                  value={v.mode}
+                  onChange={(e) => {
+                    v.mode = e.target.value === '%' ? '%' : '₹';
+                    v.discount = 0;
+                    update();
+                  }}
+                >
+                  <option value="%">Percentage</option>
+                  <option value="₹">Fixed amount</option>
+                </Dropdown>
+              </label>
+              <Num
+                label={'Discount ' + v.mode}
+                v={v.discount}
+                max={v.mode === '%' ? 100 : 1e10}
+                set={(x) => {
+                  v.discount = x;
+                  update();
+                }}
+              />
+              <Num
+                label="Tax %"
+                max={100}
+                v={v.tax}
+                set={(x) => {
+                  v.tax = x;
+                  update();
+                }}
+              />
+            </div>
+            <div className="adjust-note">
+              <small>Project budget</small>
+              <div className="between">
+                <b>{q.budget ? rs(q.budget) : 'Unset'}</b>
+                <span className={q.budget && t.total > q.budget ? 'over' : ''}>
+                  {balance(q.budget, t.total)}
+                </span>
+              </div>
+              {q.budget > 0 && <progress max={q.budget} value={Math.max(0, t.total)} />}
+            </div>
+          </section>
+          <section className="bill">
+            <h2>Quotation total</h2>
+            <div className="ledger">
+              {[
+                'Base price',
+                'Materials & specifications',
+                'Subtotal',
+                v.mode === '%' ? 'Discount (' + v.discount + '%)' : 'Discount',
+                'After discount',
+                'Tax (' + v.tax + '%)',
+              ].map((label, i) => (
+                <div className="between" key={label}>
+                  {label}
+                  <b>
+                    {i === 3 && t.discount > 0 ? '− ' : ''}
+                    {rs([t.base, t.materials, t.subtotal, t.discount, t.taxable, t.tax][i])}
+                  </b>
+                </div>
+              ))}
+            </div>
+            <div className="payable">
+              <small>{t.valid ? 'Grand total' : 'Partial total'}</small>
+              <div aria-live="polite">{rs(t.total)}</div>
+            </div>
+          </section>
+        </div>
+      </fieldset>
+      {!n && (
+        <div className="actions">
+          {q.base > 0 && <button onClick={() => store(true)}>Save changes to V{q.base}</button>}
+          <button className="primary" onClick={() => store(false)}>
+            {q.versions.length ? 'Save as V' + (q.versions.length + 1) : 'Save quotation · V1'}
+          </button>
+          {!t.valid && <p>Check room names, components, dimensions and adjustments.</p>}
+        </div>
+      )}
+      {show && (
+        <button
+          className="floating primary"
+          onClick={() => document.getElementById('summary')?.scrollIntoView({ behavior: 'smooth' })}
+        >
+          {t.valid ? 'Total' : 'Partial total'}　{rs(t.total)} ↓
+        </button>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById('root')!).render(<Start />);

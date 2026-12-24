@@ -1,0 +1,97 @@
+import express from 'express';
+import { z } from 'zod';
+import { PrismaClient } from '@prisma/client';
+import { randomBytes, createHash, timingSafeEqual, scrypt } from 'node:crypto';
+import { initial, snapshot } from '../../../packages/shared/src/domain.js';
+const db = new PrismaClient(),
+  app = express(),
+  port = Number(process.env.PORT || 4317);
+const credentials = z.object({
+  email: z.email().max(254).toLowerCase(),
+  password: z.string().min(10).max(128),
+});
+const hash = (password: string, salt: string) =>
+  new Promise<Buffer>((resolve, reject) =>
+    scrypt(password, salt, 64, { N: 131072, r: 8, p: 1, maxmem: 192 * 1024 * 1024 }, (e, out) =>
+      e ? reject(e) : resolve(out),
+    ),
+  );
+const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+const cookie = (s: string, seconds: number) =>
+  'forma=' +
+  s +
+  '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' +
+  seconds +
+  (process.env.NODE_ENV === 'production' ? '; Secure' : '');
+app.disable('x-powered-by');
+app.use(express.json({ limit: '3mb' }));
+const hits = new Map<string, number>();
+setInterval(() => hits.clear(), 60000).unref();
+app.use('/api', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const fail = (status: number, error: string) => res.status(status).json({ error });
+  if (
+    req.get('x-forma') !== '1' ||
+    (req.get('origin') &&
+      req.get('origin') !== (process.env.ORIGIN || 'http://localhost:' + port) &&
+      req.get('origin') !== 'http://127.0.0.1:' + port)
+  )
+    return fail(403, 'Invalid origin');
+  const token = /\bforma=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1] ?? '';
+  const key = digest(token);
+  if (req.method === 'POST' && ['/signup', '/login'].includes(req.path)) {
+    const ip = req.ip || '';
+    hits.set(ip, (hits.get(ip) || 0) + 1);
+    if ((hits.get(ip) || 0) > 12) return fail(429, 'Try again in a minute.');
+    const data = credentials.safeParse(req.body);
+    if (!data.success) return fail(400, 'Enter a valid email and a password of 10–128 characters.');
+    const { email, password } = data.data;
+    let user = await db.designer.findUnique({ where: { email } });
+    const salt = user?.password.split(':')[0] || randomBytes(16).toString('hex'),
+      result = await hash(password, salt);
+    if (req.path === '/signup') {
+      if (user) return fail(409, 'Unable to register. Try signing in.');
+      user = await db.designer.create({
+        data: { email, password: salt + ':' + result.toString('hex'), workspace: initial() },
+      });
+    } else if (!user || !timingSafeEqual(result, Buffer.from(user.password.split(':')[1], 'hex')))
+      return fail(401, 'Incorrect email or password.');
+    const raw = randomBytes(32).toString('hex');
+    await db.session.create({
+      data: { digest: digest(raw), designerId: user.id, expires: new Date(Date.now() + 86400000) },
+    });
+    res.set('Set-Cookie', cookie(raw, 86400));
+    return res.json({ ok: true });
+  }
+  if (req.path === '/logout' && req.method === 'POST') {
+    await db.session.deleteMany({ where: { digest: key } });
+    res.set('Set-Cookie', cookie('', 0));
+    return res.json({ ok: true });
+  }
+  const session = await db.session.findFirst({
+    where: { digest: key, expires: { gt: new Date() } },
+    include: { designer: true },
+  });
+  if (!session) return fail(401, 'Sign in again.');
+  const { workspace, email, revision, id } = session.designer;
+  if (req.path !== '/workspace') return fail(404, 'Not found');
+  if (req.method === 'GET') return res.json({ email, revision, workspace, account: id });
+  if (req.method !== 'PUT') return fail(405, 'Unsupported method');
+  const body = snapshot.extend({ account: z.uuid() }).safeParse(req.body);
+  if (!body.success) return fail(400, 'Check your entries and retry.');
+  if (body.data.account !== id) return fail(403, 'Account changed. Reload.');
+  const updated = await db.designer.updateMany({
+    where: { id, revision: body.data.revision },
+    data: { workspace: body.data.workspace, revision: { increment: 1 } },
+  });
+  if (!updated.count) return fail(409, 'Workspace changed elsewhere. Reload before editing.');
+  return res.json({ ok: true });
+});
+app.use(express.static('apps/web/dist'));
+app.use(
+  (_err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (res.headersSent) return _next(_err);
+    res.status(500).json({ error: 'Request failed. Please retry.' });
+  },
+);
+app.listen(port, '127.0.0.1', () => console.log('Forma http://localhost:' + port));

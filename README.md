@@ -1,0 +1,91 @@
+# Forma
+
+**Room-by-room quotations for independent interior designers.** Forma helps a designer take an enquiry, estimate work against a budget, revise the proposal with the client and download a PDF. It keeps contacts, studio rates and quotation versions together in a private workspace for each account.
+
+**Status** · Local development pilot. Forma is a working name. Use fictional client records and verify the sample rates before evaluating a proposal.
+
+![Quotation summary with material adjustments, project budget, discount, tax and final amount](docs/screenshots/quotation-total.png)
+
+## Why we’re building it
+
+A client might approve the kitchen, change the wardrobe finish and then ask to revisit the first proposal. Recreating the entire quote for each conversation takes time and makes it easy to lose track of prices. In Forma, the designer can reopen any version, edit just the affected space and decide whether to update that version or save the changes as a new one.
+
+## What works today
+
+| Area | What a designer can do |
+| --- | --- |
+| Dashboard | Compare recent project values, see contact counts and resume drafts. |
+| Leads and customers | Record contact details, start a prefilled quotation and convert a lead manually or on the first quotation save. |
+| Quotation editor | Add and rename rooms, enter components inline, calculate area from mm or ft, and price by area, running width, quantity or lump sum. |
+| Pricing | Apply upgrades or cost reductions, percentage or fixed discounts and tax. Track the total against the project budget. |
+| Revisions | Autosave work in progress, edit an existing version, branch from any version, start blank or copy a quote to another customer with optional discount and tax. |
+| Studio settings | Maintain component prices, types, units and material defaults. Override a rate on a quote without changing the catalogue. |
+| Client documents | Download a saved version as a PDF with room details and the final breakdown. Room subtotals stay in the editor. |
+
+## Run locally
+
+Use Node.js 20.19.4, pnpm 9.15.9 and PostgreSQL 16 to match the tested development setup. Start PostgreSQL and create an empty database owned by a dedicated development user with permission to apply migrations.
+
+1. Clone and install the workspace.
+
+   ```sh
+   git clone https://github.com/sanjvj/forma.git
+   cd forma
+   pnpm install --frozen-lockfile
+   cp .env.example .env
+   ```
+
+2. Set `DATABASE_URL` in `.env` to the development database connection string. Replace the example credentials. Leave `PORT=4317` for the default local address. Keep the real environment file out of Git.
+
+3. Generate the database client, apply migrations and build both apps.
+
+   ```sh
+   pnpm db:generate
+   pnpm db:migrate
+   pnpm build
+   pnpm start
+   ```
+
+4. Open [Forma on localhost](http://127.0.0.1:4317) and choose **Create account**. Use a test email and a unique password of 10–128 characters. The server listens only on this computer. Rebuild and restart after code changes.
+
+## Try a quotation
+
+1. Add a lead and choose **Make quotation**. Enter a project name, property type and ₹1,50,000 budget.
+2. Add a space called Kitchen. Choose Base cabinet, enter `3048 × 1524` in mm and leave quantity at 1. At the sample rate of ₹2,200 per sq.ft, the 50 sq.ft line totals ₹1,10,000. The remaining budget is ₹40,000 before adjustments.
+3. Change the unit price, add a material upgrade and inspect the breakdown. Save V1. Check that the lead is now a customer.
+4. Edit V1 and save as V2. Reopen V1 and save another change as V3. V2 remains unchanged. **Save changes to V1** instead replaces V1 in place.
+5. Choose **Save as PDF** on a saved version. Wait for **Saved** before closing the tab.
+
+## Engineering guide
+
+| Path | Responsibility |
+| --- | --- |
+| [apps/web](apps/web) | React, Vite and Tailwind UI, responsive forms and PDF rendering |
+| [apps/api](apps/api) | Express API, password authentication, server sessions and account-scoped reads and writes |
+| [packages/shared](packages/shared) | TypeScript domain logic, Zod schemas, pricing, revisions and Vitest tests |
+| [prisma](prisma) | PostgreSQL schema and migration history |
+| [docs](docs) | Product decisions, architecture, design, testing and deployment notes |
+
+Run these checks before review.
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+The automated suite covers shared business rules. Browser and account-isolation scenarios are documented separately in the [acceptance plan](docs/TESTING.md).
+
+## Pilot limits and next steps
+
+- The server stores a revision-checked JSON workspace per designer. Concurrent edits can conflict. Wait for saves and avoid editing the same workspace in multiple tabs.
+- Pricing conventions, sample materials and client document formatting still need studio validation.
+- Gmail and WhatsApp delivery, password recovery, email verification and hosted deployment are pending.
+- Review server-side validation, backups and the [security checklist](docs/SECURITY.md) before using real client information or exposing the service publicly.
+
+## Project documentation
+
+[Product requirements](docs/PRD.md) · [Design rules](docs/DESIGN.md) · [Decision log](docs/DECISIONS.md) · [Architecture](docs/HLD.md) · [API and data contracts](docs/LLD.md) · [Deployment](docs/DEPLOYMENT.md)
+
+The files in [design references](docs/references) document the earlier HTML prototype. Its split-quotation workflow and browser-only storage are historical. Use the application in `apps/` for current behaviour.
