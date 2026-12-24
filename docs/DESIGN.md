@@ -25,3 +25,15 @@ Check mobile, tablet and desktop with long names, active keyboard, slow requests
 Use the shared Dropdown for every select. Preserve native form behaviour and keyboard interaction, including an OS picker fallback where custom pickers are unavailable. Search is deferred and should be added to this shared control for all dropdowns together.
 
 Use restrained clay brush strokes under section titles, serif room headings with an Edit action, stronger primary buttons and quieter secondary actions. Keep numerical metrics free of decoration. Lead and customer creation and editing use modal forms. Quotation entries stay inline. The final breakdown pairs a discount, tax and budget card with the itemised total and a high-contrast grand total. Stack the cards on phones.
+
+## Navigation and feedback
+
+The desktop header centres the primary destinations. At 900px and below a floating bottom bar uses the same four destinations and keeps settings at the top. The mobile total sticks above the room editor to avoid covering the menu. Use the version switcher to distinguish the selected draft or saved version.
+
+Destructive changes use labelled confirmation dialogs. Focus starts on Cancel. Escape dismisses the dialog. Show validation near the affected field or identify the room and item. Keep sync failures visible until recovery. Show save confirmations after the server acknowledges changes. Missing client routes return a branded page with HTTP 404.
+
+## Quotation navigation and comparison
+
+Use addressable pages including /quotations/archive and /quotations/{id}/draft or /quotations/{id}/v{number}. The in-app Back control follows browser history with a parent destination on direct entry. The selected draft is a text status. Room totals align to the right. The amount preset toggles on and off.
+
+Search choices directly below the triggering field. Only the component selector uses a centred dialog. Notifications count down for 3.4 seconds at bottom right above the mobile bar. The version comparison groups additions, removals and edits and hides unchanged lines. New revisions preserve line identifiers. Legacy rows without IDs match by room and name, preferring identical values.

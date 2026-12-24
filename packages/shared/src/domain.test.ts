@@ -1,7 +1,15 @@
 import { it, expect } from 'vitest';
 import {
+  comparison,
+  changes,
+  identify,
+  move,
+  discard,
+  register,
   initial,
   blank,
+  duplicateSpace,
+  duplicateItem,
   newLine,
   totals,
   calculate,
@@ -77,4 +85,96 @@ it('converts on first save and supports branching and overwrite', () => {
   commit(d, q, true);
   expect(q.versions.map((v) => v.tax)).toEqual([5, 1, 2]);
   expect(q.draft).toBeNull();
+});
+it('duplicates independent items and spaces and deducts a percentage once', () => {
+  const d = initial(),
+    v = blank(d);
+  v.spaces = [
+    {
+      name: 'Kitchen',
+      items: [{ ...newLine(d), name: 'Cabinet', unit: d.units[1], rate: 249712.7 }],
+    },
+  ];
+  v.discount = 10;
+  expect(totals(v, d).discount).toBe(24971.27);
+  duplicateItem(v.spaces[0], 0);
+  v.spaces[0].items[1].rate = 100;
+  duplicateSpace(v, 0);
+  v.spaces[1].items[1].rate = 200;
+  expect(v.spaces[1].name).toBe('Kitchen 2');
+  expect(totals(v, d).rooms).toEqual([249812.7, 249912.7]);
+});
+it('preserves saved quotes across reordering, archive and draft discard', () => {
+  const d = initial(),
+    v = blank(d);
+  v.spaces = [
+    { name: 'A', items: [{ ...newLine(d), name: 'A', unit: d.units[1], rate: 50 }] },
+    { name: 'B', items: [{ ...newLine(d), name: 'B', unit: d.units[1], rate: 10 }] },
+  ];
+  const q: Quote = {
+    id: 'q',
+    name: 'Home',
+    property: 'House',
+    person: 'p',
+    budget: 100,
+    draft: structuredClone(v),
+    versions: [v],
+    base: 1,
+  };
+  d.quotes.push(q);
+  move(q.draft!.spaces, 0, 1);
+  expect(comparison(q.draft!, d).rooms[0].name).toBe('B');
+  expect(comparison(v, d).rooms[0].name).toBe('A');
+  q.archived = true;
+  expect(register(d)).toHaveLength(0);
+  q.archived = false;
+  discard(d, q);
+  expect(register(d)[0].total).toBe(60);
+  expect(q.draft).toBeNull();
+  q.versions = [];
+  q.draft = v;
+  discard(d, q);
+  expect(d.quotes).toHaveLength(0);
+});
+it('matches duplicate components independently of position and reverses additions', () => {
+  const d = initial(),
+    v = blank(d);
+  v.spaces = [
+    { name: 'Kitchen', items: [{ ...newLine(d), name: 'Base', unit: d.units[1], rate: 40 }] },
+  ];
+  duplicateItem(v.spaces[0], 0);
+  identify(v);
+  const next = structuredClone(v);
+  move(next.spaces[0].items, 0, 1);
+  expect(changes(v, next, d)).toEqual([]);
+  next.spaces[0].items[0].qty = 3;
+  duplicateItem(next.spaces[0], 1);
+  expect(changes(v, next, d).map((x) => x.kind)).toEqual(['Changed', 'Added']);
+  expect(
+    changes(next, v, d)
+      .map((x) => x.kind)
+      .sort(),
+  ).toEqual(['Changed', 'Removed']);
+});
+it('handles legacy rows without keys, material changes, discounts and tax', () => {
+  const d = initial(),
+    v = blank(d);
+  v.spaces = [
+    {
+      name: 'Study',
+      items: [{ ...newLine(d), key: undefined, name: 'Shelf', unit: d.units[1], rate: 200 }],
+    },
+  ];
+  const next = structuredClone(v);
+  identify(next);
+  next.spaces[0].items[0].rate = 300;
+  next.materials[0].price = 25;
+  next.discount = 10;
+  next.tax = 5;
+  expect(changes(v, next, d).map((x) => x.after?.name)).toEqual([
+    'Shelf',
+    '18 mm plywood',
+    'Discount',
+    'Tax',
+  ]);
 });
