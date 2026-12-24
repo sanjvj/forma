@@ -46,7 +46,7 @@ Use Node.js 20.19.4, pnpm 9.15.9 and PostgreSQL 16 to match the tested developme
    pnpm start
    ```
 
-4. Open [Forma on localhost](http://127.0.0.1:4317) and choose **Create account**. Use a test email and a unique password of 10–128 characters. The server listens only on this computer. Rebuild and restart after code changes.
+4. Open [Forma on localhost](http://127.0.0.1:4317) and choose **Create account**. Request a verification link for a fictional address. Without SMTP, open the latest matching message in `.local/outbox` and follow the link to set a unique password of 10–128 characters. The server listens only on this computer. Rebuild and restart after code changes.
 
 ## Try a quotation
 
@@ -81,7 +81,7 @@ The automated suite covers shared business rules. Browser and account-isolation 
 
 - The server stores a revision-checked JSON workspace per designer. Concurrent edits can conflict. Wait for saves and avoid editing the same workspace in multiple tabs.
 - Pricing conventions, sample materials and client document formatting still need studio validation.
-- Gmail and WhatsApp delivery, password recovery, email verification and hosted deployment are pending.
+- Account verification and password recovery use [transactional email](docs/DEPLOYMENT.md). Live mail delivery, Gmail and WhatsApp quotation sharing and hosted deployment are pending.
 - Review server-side validation, backups and the [security checklist](docs/SECURITY.md) before using real client information or exposing the service publicly.
 
 ## Project documentation
