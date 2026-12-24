@@ -25,3 +25,9 @@ Check mobile, tablet and desktop with long names, active keyboard, slow requests
 Use the shared Dropdown for every select. Preserve native form behaviour and keyboard interaction, including an OS picker fallback where custom pickers are unavailable. Search is deferred and should be added to this shared control for all dropdowns together.
 
 Use restrained clay brush strokes under section titles, serif room headings with an Edit action, stronger primary buttons and quieter secondary actions. Keep numerical metrics free of decoration. Lead and customer creation and editing use modal forms. Quotation entries stay inline. The final breakdown pairs a discount, tax and budget card with the itemised total and a high-contrast grand total. Stack the cards on phones.
+
+## Navigation and feedback
+
+The desktop header centres the primary destinations. At 900px and below a floating bottom bar uses the same four destinations and keeps settings at the top. The mobile total sticks above the room editor to avoid covering the menu. Use the version switcher to distinguish the selected draft or saved version.
+
+Destructive changes use labelled confirmation dialogs. Focus starts on Cancel. Escape dismisses the dialog. Show validation near the affected field or identify the room and item. Keep sync failures visible until recovery. Show save confirmations after the server acknowledges changes. Missing client routes return a branded page with HTTP 404.

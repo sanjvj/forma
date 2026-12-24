@@ -1,3 +1,4 @@
+import { Feedback, Menu, ask, message, toast } from './feedback.js';
 import { createPortal } from 'react-dom';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -380,7 +381,7 @@ function Login() {
             location.replace(location.pathname);
             location.reload();
           } catch (x) {
-            err(String(x));
+            err(message(x));
             busy(false);
           }
         }}
@@ -400,8 +401,12 @@ function Login() {
             placeholder="At least 10 characters"
           />
         </label>
-        <p role="alert">{error}</p>
-        <button className="primary" disabled={pending}>
+        {error && (
+          <div className="problem" role="alert">
+            {error}
+          </div>
+        )}
+        <button className="primary" aria-busy={pending} disabled={pending}>
           {pending ? 'Working…' : signup ? 'Create account' : 'Sign in'}
         </button>
         <button
@@ -423,7 +428,7 @@ function Start() {
   useEffect(() => {
     api('workspace')
       .then((x) => set(schema.parse(x)))
-      .catch((x) => err(String(x)));
+      .catch((x) => err(message(x)));
   }, []);
   if (error)
     return error.includes('Sign in') ? (
@@ -434,7 +439,18 @@ function Start() {
         <button onClick={() => location.reload()}>Retry</button>
       </main>
     );
-  return s ? <Studio s={s} /> : <main className="hero">Opening studio…</main>;
+  return s ? (
+    <Studio s={s} />
+  ) : (
+    <main className="waiting" aria-busy="true">
+      <strong>◫ Forma</strong>
+      <p>
+        <i className="spin" /> Opening your studio…
+      </p>
+      <div />
+      <div />
+    </main>
+  );
 }
 function Num({
   v,
@@ -489,11 +505,14 @@ function Studio({ s }: { s: Session }) {
       err('Browser recovery storage unavailable. Keep this tab open until saved.');
     }
   }
+  const [syncError, syncFail] = useState('');
+  const notice = React.useRef('');
   const queue = React.useRef({ running: false, blocked: false, dirty: false, timer: 0 });
   const persist = async () => {
     const state = queue.current;
     if (state.running || !state.dirty || state.blocked) return;
     state.running = true;
+    setStatus('Saving…');
     state.dirty = false;
     try {
       await api('workspace', s);
@@ -509,12 +528,16 @@ function Studio({ s }: { s: Session }) {
           /* storage unavailable */
         }
         setStatus('Saved');
-        err('');
+        syncFail('');
+        if (notice.current) {
+          toast(notice.current);
+          notice.current = '';
+        }
       }
     } catch (x) {
       state.dirty = true;
       state.running = false;
-      if (String(x).includes('Conflict:')) {
+      if (message(x).includes('Conflict:')) {
         block(true);
         state.blocked = true;
         document.querySelectorAll('dialog[open]').forEach((d) => {
@@ -524,15 +547,17 @@ function Studio({ s }: { s: Session }) {
         setStatus('Conflict');
       } else {
         setStatus('Retry');
+        notice.current = 'Changes synced';
         if (x instanceof TypeError) {
           clearTimeout(state.timer);
           state.timer = window.setTimeout(persist, 5000);
         }
       }
-      err(String(x));
+      syncFail(message(x));
     }
   };
-  const update = () => {
+  const update = (text?: string) => {
+    if (typeof text === 'string') notice.current = text;
     refresh((x) => x + 1);
     const state = queue.current;
     state.dirty = true;
@@ -637,7 +662,7 @@ function Studio({ s }: { s: Session }) {
     if (person?.id) Object.assign(person, p);
     else people.unshift(p);
     setPerson(undefined);
-    update();
+    update(person?.id ? 'Contact updated' : 'Contact added');
   }
   function card(q: Quote) {
     return (
@@ -652,17 +677,27 @@ function Studio({ s }: { s: Session }) {
           <button
             onClick={() => {
               q.archived = !q.archived;
-              update();
+              update(q.archived ? 'Quotation archived' : 'Quotation restored');
             }}
           >
             {q.archived ? 'Restore' : 'Archive'}
           </button>
           {!q.archived && q.draft && (
             <button
-              onClick={() => {
-                if (confirm('Discard unfinished edits? Saved versions will be kept.')) {
+              onClick={async () => {
+                if (
+                  await ask(
+                    'Discard draft?',
+                    q.versions.length
+                      ? 'Your saved versions will stay available. Unsaved changes will be lost.'
+                      : 'This is the only draft of ' +
+                          q.name +
+                          '. Discarding it removes the quotation.',
+                    'Discard changes',
+                  )
+                ) {
                   discard(db, q);
-                  update();
+                  update('Draft discarded');
                 }
               }}
             >
@@ -707,31 +742,14 @@ function Studio({ s }: { s: Session }) {
   const pages = ['Dashboard', 'Leads', 'Customers', 'Quotation'];
   return (
     <>
-      <header>
-        <strong>◫ Forma</strong>
-        <nav>
-          {pages.map((p) => (
-            <button
-              key={p}
-              className={
-                p === page || (p === 'Quotation' && ['Editor', 'New quotation'].includes(page))
-                  ? 'on'
-                  : ''
-              }
-              onClick={() => nav(p)}
-            >
-              {p}
-            </button>
-          ))}
-        </nav>
-        <button className="settings" onClick={() => nav('Studio settings')}>
-          ⚙ Studio settings
-        </button>
-      </header>
+      <Menu page={page} nav={nav} pages={pages} />
       <main>
         <div className="between">
           <small>{s.email}</small>
-          <span role="status">{status}</span>
+          <span className="save-state" role="status">
+            {status === 'Saving…' && <i className="spin" />}
+            {status}
+          </span>
         </div>
         {conflict && (
           <section role="alert">
@@ -752,8 +770,14 @@ function Studio({ s }: { s: Session }) {
               Download private backup
             </button>
             <button
-              onClick={() => {
-                if (confirm('Discard local changes and load the server copy?')) {
+              onClick={async () => {
+                if (
+                  await ask(
+                    'Reload server copy?',
+                    'Local changes will be lost. Download a private backup first if you need them.',
+                    'Reload copy',
+                  )
+                ) {
                   sessionStorage.removeItem(backupKey);
                   queue.current.dirty = false;
                   location.reload();
@@ -764,9 +788,12 @@ function Studio({ s }: { s: Session }) {
             </button>
           </section>
         )}
-        {error && !conflict && (
-          <section role="alert">
-            {error}{' '}
+        {(syncError || error) && !conflict && (
+          <section className="problem" role="alert">
+            <div>
+              <b>{syncError ? 'Changes haven’t synced' : 'Please check this entry'}</b>
+              <p>{syncError || error}</p>
+            </div>{' '}
             <button
               onClick={() => {
                 err('');
@@ -897,7 +924,7 @@ function Studio({ s }: { s: Session }) {
                         <button
                           onClick={() => {
                             convert(x);
-                            update();
+                            update('Lead converted to customer');
                           }}
                         >
                           Convert to customer
@@ -1085,7 +1112,7 @@ function Studio({ s }: { s: Session }) {
                   await api('logout', {});
                   location.reload();
                 } catch (x) {
-                  err(String(x));
+                  err(message(x));
                 }
               }}
             />
@@ -1155,7 +1182,15 @@ function Materials({ items, update }: { items: Material[]; update: Change }) {
           />
           <button
             aria-label="Remove material"
-            onClick={() => {
+            onClick={async () => {
+              if (
+                !(await ask(
+                  'Remove material?',
+                  (m.name || 'This material') + ' and its price adjustment will be removed.',
+                  'Remove material',
+                ))
+              )
+                return;
               items.splice(k, 1);
               update();
             }}
@@ -1279,7 +1314,11 @@ function ChoiceForm({
           </label>
         )}
       </div>
-      {issue && <p>{issue}</p>}
+      {issue && (
+        <p className="problem" role="alert">
+          {issue}
+        </p>
+      )}
       <button className="primary">Add to studio</button>
       <button type="button" onClick={close}>
         Cancel
@@ -1540,7 +1579,7 @@ function Editor({
   db: DB;
   q: Quote;
   n: number;
-  update: Change;
+  update: (text?: string) => void;
   open: (q: Quote, n?: number) => void;
   create: (id: string, v: Scope) => void;
   error: (s: string) => void;
@@ -1548,6 +1587,7 @@ function Editor({
   const v = n ? q.versions[n - 1] : q.draft!,
     p = db.people.find((x) => x.id === q.person)!,
     t = totals(v, db);
+  const [generating, generate] = useState(false);
   const [panel, panelSet] = useState('');
   const [show, set] = useState(true);
   useEffect(() => {
@@ -1555,20 +1595,62 @@ function Editor({
     observer.observe(document.getElementById('summary')!);
     return () => observer.disconnect();
   }, []);
-  function start(empty: boolean) {
-    if (q.draft && !confirm('Replace the current unfinished draft?')) return;
+  async function start(empty: boolean) {
+    if (
+      q.draft &&
+      !(await ask(
+        'Replace current draft?',
+        'Your unfinished edits will be lost. All saved versions will remain available.',
+        'Replace draft',
+      ))
+    )
+      return;
     q.draft = empty ? blank(db) : structuredClone(v);
     q.base = empty ? 0 : n;
     update();
     open(q);
   }
   function store(same: boolean) {
+    error('');
+    if (!t.valid) {
+      let reason = 'The discount or material reduction exceeds the subtotal.';
+      if (!v.spaces.length) reason = 'Add a space and at least one component.';
+      for (const [i, space] of v.spaces.entries()) {
+        if (!space.name.trim()) {
+          reason = 'Enter a name for space ' + (i + 1) + '.';
+          break;
+        }
+        if (!space.items.length) {
+          reason = 'Add a component to ' + space.name + '.';
+          break;
+        }
+        const j = space.items.findIndex((l) => !calculate(l, db).valid);
+        if (j >= 0) {
+          const l = space.items[j];
+          reason =
+            space.name +
+            ' · Item ' +
+            (j + 1) +
+            ' — ' +
+            (!l.name
+              ? 'Select a component.'
+              : !l.qty
+                ? 'Enter a quantity above zero.'
+                : 'Check height × width (for example 2400 × 600) and unit price.');
+          break;
+        }
+      }
+      error(reason);
+      window.scrollTo(0, 0);
+      return;
+    }
+
     try {
       commit(db, q, same);
-      update();
+      update('Quotation V' + (q.versions.indexOf(v) + 1) + ' saved');
       open(q, q.versions.indexOf(v) + 1);
     } catch (x) {
-      error(String(x));
+      error(message(x));
     }
   }
   return (
@@ -1594,7 +1676,7 @@ function Editor({
               value={q.status || 'Saved'}
               onChange={(e) => {
                 q.status = statuses.find((x) => x === e.target.value);
-                update();
+                update('Quotation marked ' + q.status);
               }}
             >
               {statuses.map((x) => (
@@ -1617,18 +1699,18 @@ function Editor({
                 q.name = f.name;
                 q.property = f.property;
                 q.budget = +f.budget;
-                update();
+                update('Project details updated');
                 panelSet('');
               }}
             >
               <p>Applies to all versions of this quotation.</p>
               <label>
                 Project name
-                <input required name="name" defaultValue={q.name} />
+                <input required pattern=".*\S.*" name="name" defaultValue={q.name} />
               </label>
               <label>
                 Property type
-                <input required name="property" defaultValue={q.property} />
+                <input required pattern=".*\S.*" name="property" defaultValue={q.property} />
               </label>
               <label>
                 Budget ₹
@@ -1650,10 +1732,14 @@ function Editor({
         </ContactDialog>
       )}
       <div className="between">
-        <div>
-          {q.draft && <button onClick={() => open(q)}>Draft</button>}
+        <div className="versions" role="group" aria-label="Quotation versions">
+          {q.draft && (
+            <button aria-pressed={!n} onClick={() => open(q)}>
+              Draft
+            </button>
+          )}
           {q.versions.map((_, k) => (
-            <button className={k + 1 === n ? 'primary' : ''} key={k} onClick={() => open(q, k + 1)}>
+            <button aria-pressed={k + 1 === n} key={k} onClick={() => open(q, k + 1)}>
               V{k + 1}
             </button>
           ))}
@@ -1679,13 +1765,33 @@ function Editor({
             <button onClick={() => create('', v)}>Copy quotation</button>
             <button
               className="primary"
-              onClick={() => download(db, q, v, n).catch((x) => error(String(x)))}
+              aria-busy={generating}
+              disabled={generating}
+              onClick={async () => {
+                generate(true);
+                try {
+                  await download(db, q, v, n);
+                  toast('PDF download started');
+                } catch (x) {
+                  error(message(x));
+                } finally {
+                  generate(false);
+                }
+              }}
             >
-              Save as PDF
+              {generating ? 'Preparing PDF…' : 'Save as PDF'}
             </button>
           </div>
         )}
       </div>
+      {show && (
+        <button
+          className="floating primary"
+          onClick={() => document.getElementById('summary')?.scrollIntoView({ behavior: 'smooth' })}
+        >
+          {t.valid ? 'Total' : 'Partial total'}　{rs(t.total)} ↓
+        </button>
+      )}
       <fieldset disabled={!!n}>
         {!v.spaces.length && (
           <section>
@@ -1724,8 +1830,14 @@ function Editor({
                   </button>
                   <button
                     className="remove-space"
-                    onClick={() => {
-                      if (confirm('Remove this space and its items?')) {
+                    onClick={async () => {
+                      if (
+                        await ask(
+                          'Remove ' + (space.name || 'this space') + '?',
+                          'This removes the space and all its components from your draft. Other spaces stay unchanged.',
+                          'Remove space',
+                        )
+                      ) {
                         v.spaces.splice(i, 1);
                         update();
                       }
@@ -1757,7 +1869,18 @@ function Editor({
                   duplicateItem(space, j);
                   update();
                 }}
-                remove={() => {
+                remove={async () => {
+                  if (
+                    !(await ask(
+                      'Remove component?',
+                      (l.name || 'This line') +
+                        ' will be removed from ' +
+                        (space.name || 'this room') +
+                        '.',
+                      'Remove item',
+                    ))
+                  )
+                    return;
                   space.items.splice(j, 1);
                   update();
                 }}
@@ -1868,18 +1991,15 @@ function Editor({
           <button className="primary" onClick={() => store(false)}>
             {q.versions.length ? 'Save as V' + (q.versions.length + 1) : 'Save quotation · V1'}
           </button>
-          {!t.valid && <p>Check room names, components, dimensions and adjustments.</p>}
+          {!t.valid && <p>Complete each space and check the amounts before saving.</p>}
         </div>
-      )}
-      {show && (
-        <button
-          className="floating primary"
-          onClick={() => document.getElementById('summary')?.scrollIntoView({ behavior: 'smooth' })}
-        >
-          {t.valid ? 'Total' : 'Partial total'}　{rs(t.total)} ↓
-        </button>
       )}
     </>
   );
 }
-createRoot(document.getElementById('root')!).render(<Start />);
+createRoot(document.getElementById('root')!).render(
+  <>
+    <Feedback />
+    <Start />
+  </>,
+);

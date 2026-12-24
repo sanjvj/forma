@@ -102,6 +102,9 @@ app.use('/api', async (req, res) => {
   return res.json({ ok: true });
 });
 app.use(express.static('apps/web/dist'));
+app.use((_req, res) => {
+  res.status(404).sendFile('apps/web/dist/404.html', { root: process.cwd() });
+});
 app.use(
   (_err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (res.headersSent) return _next(_err);
