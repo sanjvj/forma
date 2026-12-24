@@ -12,3 +12,6 @@ dist
 *.pdf
 coverage/
 .DS_Store
+
+*.forma
+*.forma.partial

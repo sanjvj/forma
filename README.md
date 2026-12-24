@@ -89,3 +89,7 @@ The automated suite covers shared business rules. Browser and account-isolation 
 [Product requirements](docs/PRD.md) · [Design rules](docs/DESIGN.md) · [Decision log](docs/DECISIONS.md) · [Architecture](docs/HLD.md) · [API and data contracts](docs/LLD.md) · [Deployment](docs/DEPLOYMENT.md)
 
 The files in [design references](docs/references) document the earlier HTML prototype. Its split-quotation workflow and browser-only storage are historical. Use the application in `apps/` for current behaviour.
+
+## Database backups
+
+Run `pnpm db:backup` to create a local encrypted PostgreSQL snapshot and verify it in a fresh scratch database. See the [backup and recovery guide](docs/BACKUPS.md) for key storage, daily scheduling, verification and recovery. Both archives and the key need independently protected storage before real client use.

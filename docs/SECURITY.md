@@ -33,3 +33,7 @@ The environment is a single local process and PostgreSQL. The review used synthe
 ## Reproduction
 
 Run pnpm typecheck, pnpm lint, pnpm test, pnpm build and pnpm audit. For browser checks use two isolated profiles, fictional addresses and different studio series. Confirm persistence and separation, sign out from a second tab, then reload the independent profile. Verify a new quotation, an edited revision and a copied project with a private-note marker. Inspect the exported PDF and its extracted text. Keep recovery files and test credentials out of Git.
+
+## Local recovery follow-up
+
+The [backup drill](BACKUPS.md) now covers isolated PostgreSQL restore, retained row hashes, excluded login state and damaged archive rejection. Production release still requires independent storage, key escrow, a cross-host recovery exercise and operational alerts.
