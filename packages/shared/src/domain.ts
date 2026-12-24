@@ -38,9 +38,12 @@ const scope = z.object({
   tax: amount.max(100),
   date: str,
 });
+export const statuses = ['Saved', 'Sent', 'Approved', 'Rejected', 'Expired'] as const;
 const quote = z.object({
   id: z.uuid(),
   name: names,
+  archived: z.boolean().optional(),
+  status: z.enum(statuses).optional(),
   property: names,
   budget: amount,
   person: z.uuid(),
@@ -192,10 +195,12 @@ export const balance = (budget: number, t: number) =>
     ? (budget < t ? 'Exceeded by ' : 'Remaining ') + rs(Math.abs(budget - t))
     : 'No budget set';
 export function register(db: DB) {
-  return db.quotes.flatMap((q) => {
-    const v = q.versions.at(-1);
-    return v ? [{ q, date: v.date, total: totals(v, db).total }] : [];
-  });
+  return db.quotes
+    .filter((q) => !q.archived)
+    .flatMap((q) => {
+      const v = q.versions.at(-1);
+      return v ? [{ q, date: v.date, total: totals(v, db).total }] : [];
+    });
 }
 
 export function duplicateSpace(v: Scope, index: number) {
@@ -208,4 +213,43 @@ export function duplicateSpace(v: Scope, index: number) {
 }
 export function duplicateItem(space: Scope['spaces'][number], index: number) {
   space.items.splice(index + 1, 0, structuredClone(space.items[index]));
+}
+
+export function move<T>(rows: T[], index: number, step: number) {
+  const next = index + step;
+  if (index >= 0 && index < rows.length && next >= 0 && next < rows.length)
+    rows.splice(next, 0, ...rows.splice(index, 1));
+}
+export function discard(db: DB, q: Quote) {
+  if (!q.draft) return;
+  q.draft = null;
+  q.base = 0;
+  if (!q.versions.length) db.quotes = db.quotes.filter((x) => x.id !== q.id);
+}
+export function comparison(v: Scope, db: DB) {
+  const t = totals(v, db);
+  return {
+    total: t.total,
+    rooms: v.spaces.map((s, i) => ({
+      name: s.name,
+      total: t.rooms[i],
+      lines: s.items.map((l) =>
+        [
+          l.name,
+          l.type,
+          l.description,
+          l.size && l.size + ' ' + l.measure,
+          l.qty + ' × ' + rs(l.rate) + ' / ' + l.unit.name,
+          rs(calculate(l, db).amount),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      ),
+    })),
+    details: [
+      ...v.materials.map((m) => [m.name, m.details, m.direction, rs(m.price)].join(' · ')),
+      'Discount ' + v.discount + v.mode + ' · ' + rs(t.discount),
+      'Tax ' + v.tax + '% · ' + rs(t.tax),
+    ],
+  };
 }

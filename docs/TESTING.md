@@ -23,3 +23,15 @@ Before handoff, run the selected stack’s lint, typecheck, automated tests and 
 ## Local verification · 24 December 2026
 
 Chrome smoke tests used synthetic contacts. Confirmed signup, creation of a lead, prefilled quotation, room entry, 50 sq.ft arithmetic, recovery after mobile emulation reload at 390px, conversion on V1, PDF download, no room subtotal in the observed PDF, an empty second workspace, rejected mismatched-owner update and unauthenticated denial. Automated shared tests cover calculations, adjustments, copy switches, revisions and conversion. Unchecked scenarios above remain planned.
+
+## Quotation workflow review
+
+Use a fictional contact. Reload the app before starting so older tabs do not use the previous schema.
+
+1. Add two named rooms with distinct components. Check the green ruled subtotal against quantity and price. Apply 10% discount and verify a negative deduction before tax.
+2. Duplicate one room and one line. Move both using arrows, edit the copies and reload. Expect independent amounts, stable order and unchanged totals after moving.
+3. Edit the project name, property type and budget. Confirm the budget warning and shared project details across versions.
+4. Save V1 and V2 with different prices. Compare both directions. The delta reverses. Highlighting compares rows by position, so reordering can highlight more than one row.
+5. Change status, filter the register and archive the quotation. Confirm dashboard totals exclude it, then expand Archived quotations and restore it. Discard a revision draft and verify V1 and V2 remain. Discarding a never-saved draft removes it entirely.
+6. Search a stage, contact, type, billing unit and discount method. Check Enter, Escape, Add new, and phone touch input.
+7. In the editor simulate a network loss, edit, then reconnect. Wait for Saved and reload. In a separate test load two tabs, save in one and edit the stale tab. Expect a conflict. Download the private recovery JSON before discarding local changes. The file contains the entire account workspace. There is no automatic merge or JSON import.

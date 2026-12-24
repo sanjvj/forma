@@ -878,3 +878,116 @@ fieldset:disabled .line-actions {
     justify-self: end;
   }
 }
+.space-total {
+  flex-basis: 100%;
+  justify-content: flex-start;
+  border-radius: 0;
+  border-top: 2px solid var(--color-moss);
+  background: none;
+  color: var(--color-pine);
+  padding: 13px 0 0;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+.space-total b {
+  font-size: 26px;
+}
+.order {
+  display: flex;
+  gap: 3px;
+}
+.order button {
+  padding: 4px;
+  min-width: 34px;
+}
+.order button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.line-actions {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 3px;
+}
+.line-actions .order {
+  grid-column: 1/-1;
+  margin-top: 17px;
+}
+.line-actions button {
+  margin: 0;
+}
+.tools {
+  margin: 12px 0;
+}
+.tools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tools select {
+  min-width: 125px;
+  margin: 0;
+}
+.picker {
+  width: min(390px, 94vw);
+  padding: 12px;
+}
+.picker input {
+  flex: 1;
+  margin: 0;
+}
+.options {
+  max-height: 50dvh;
+  overflow: auto;
+  padding: 5px;
+}
+.options button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+.options button[aria-pressed='true'],
+.diff {
+  background: var(--color-mist);
+}
+dialog:has(.compare) {
+  width: min(850px, 96vw);
+}
+.compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.compare p {
+  padding: 5px;
+  margin: 5px 0;
+}
+.compare h3 {
+  font: 23px Georgia;
+  margin-top: 10px;
+}
+summary {
+  cursor: pointer;
+  font: 21px Georgia;
+}
+@media (max-width: 760px) {
+  .compare {
+    font-size: 12px;
+  }
+  .compare h3 {
+    font-size: 17px;
+  }
+  .order button {
+    min-width: 40px;
+  }
+  .line-actions {
+    justify-self: end;
+  }
+  .tools {
+    gap: 5px;
+  }
+}

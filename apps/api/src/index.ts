@@ -2,7 +2,7 @@ import express from 'express';
 import { z } from 'zod';
 import { PrismaClient } from '@prisma/client';
 import { randomBytes, createHash, timingSafeEqual, scrypt } from 'node:crypto';
-import { initial, snapshot } from '../../../packages/shared/src/domain.js';
+import { initial, snapshot, totals } from '../../../packages/shared/src/domain.js';
 const db = new PrismaClient(),
   app = express(),
   port = Number(process.env.PORT || 4317);
@@ -80,6 +80,20 @@ app.use('/api', async (req, res) => {
   const body = snapshot.extend({ account: z.uuid() }).safeParse(req.body);
   if (!body.success) return fail(400, 'Check your entries and retry.');
   if (body.data.account !== id) return fail(403, 'Account changed. Reload.');
+  const next = body.data.workspace;
+  const people = new Set(next.people.map((p) => p.id));
+  if (
+    people.size !== next.people.length ||
+    new Set(next.quotes.map((q) => q.id)).size !== next.quotes.length ||
+    next.quotes.some(
+      (q) =>
+        !people.has(q.person) ||
+        q.base > q.versions.length ||
+        (!q.draft && (!q.versions.length || q.base !== 0)) ||
+        q.versions.some((v) => !totals(v, next).valid),
+    )
+  )
+    return fail(400, 'Invalid project, saved version or contact reference.');
   const updated = await db.designer.updateMany({
     where: { id, revision: body.data.revision },
     data: { workspace: body.data.workspace, revision: { increment: 1 } },

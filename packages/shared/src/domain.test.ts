@@ -1,5 +1,9 @@
 import { it, expect } from 'vitest';
 import {
+  comparison,
+  move,
+  discard,
+  register,
   initial,
   blank,
   duplicateSpace,
@@ -97,4 +101,36 @@ it('duplicates independent items and spaces and deducts a percentage once', () =
   v.spaces[1].items[1].rate = 200;
   expect(v.spaces[1].name).toBe('Kitchen 2');
   expect(totals(v, d).rooms).toEqual([249812.7, 249912.7]);
+});
+it('preserves saved quotes across reordering, archive and draft discard', () => {
+  const d = initial(),
+    v = blank(d);
+  v.spaces = [
+    { name: 'A', items: [{ ...newLine(d), name: 'A', unit: d.units[1], rate: 50 }] },
+    { name: 'B', items: [{ ...newLine(d), name: 'B', unit: d.units[1], rate: 10 }] },
+  ];
+  const q: Quote = {
+    id: 'q',
+    name: 'Home',
+    property: 'House',
+    person: 'p',
+    budget: 100,
+    draft: structuredClone(v),
+    versions: [v],
+    base: 1,
+  };
+  d.quotes.push(q);
+  move(q.draft!.spaces, 0, 1);
+  expect(comparison(q.draft!, d).rooms[0].name).toBe('B');
+  expect(comparison(v, d).rooms[0].name).toBe('A');
+  q.archived = true;
+  expect(register(d)).toHaveLength(0);
+  q.archived = false;
+  discard(d, q);
+  expect(register(d)[0].total).toBe(60);
+  expect(q.draft).toBeNull();
+  q.versions = [];
+  q.draft = v;
+  discard(d, q);
+  expect(d.quotes).toHaveLength(0);
 });

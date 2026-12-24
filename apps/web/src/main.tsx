@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { z } from 'zod';
@@ -15,6 +16,11 @@ import {
   commit,
   copyScope,
   blank,
+  comparison,
+  round,
+  move,
+  discard,
+  statuses,
   duplicateSpace,
   duplicateItem,
   newLine,
@@ -26,9 +32,191 @@ import {
 import { download } from './pdf.js';
 import './style.css';
 function Dropdown(props: React.ComponentPropsWithoutRef<'select'>) {
-  return <select {...props} className="dropdown" />;
+  const ref = React.useRef<HTMLSelectElement>(null),
+    dlg = React.useRef<HTMLDialogElement>(null);
+  const [query, set] = useState(''),
+    [items, list] = useState<HTMLOptionElement[]>([]);
+  function show() {
+    const el = ref.current!;
+    if (el.matches(':disabled')) return;
+    set('');
+    list(Array.from(el.options).filter((x) => !x.disabled));
+    dlg.current?.showModal();
+    dlg.current?.querySelector('input')?.focus();
+  }
+  const filtered = items.filter(
+    (x) => x.value === '__add' || x.text.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  function choose(o: HTMLOptionElement) {
+    const el = ref.current!,
+      prior = el.value;
+    dlg.current?.close();
+    el.value = o.value;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    if (o.value === '__add') el.value = prior;
+    el.focus({ preventScroll: true });
+  }
+  return (
+    <>
+      <select
+        {...props}
+        ref={ref}
+        className="dropdown"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          show();
+        }}
+        onKeyDown={(e) => {
+          if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+            e.preventDefault();
+            show();
+          }
+        }}
+      />
+      {createPortal(
+        <dialog
+          className="picker"
+          aria-label="Search choices"
+          ref={dlg}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === dlg.current) dlg.current.close();
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <div>
+            <div className="between">
+              <input
+                type="search"
+                placeholder="Search options…"
+                aria-label="Search options"
+                value={query}
+                onChange={(e) => set(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const o = filtered.find((x) => x.value !== '__add');
+                    if (o) choose(o);
+                  }
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    dlg.current?.querySelector<HTMLButtonElement>('.options button')?.focus();
+                  }
+                }}
+              />
+              <button type="button" aria-label="Close choices" onClick={() => dlg.current?.close()}>
+                ×
+              </button>
+            </div>
+            <div className="options">
+              {filtered.map((x, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  aria-pressed={x.selected}
+                  onKeyDown={(e) => {
+                    if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+                      e.preventDefault();
+                      const b =
+                        e.key === 'ArrowDown'
+                          ? e.currentTarget.nextElementSibling
+                          : e.currentTarget.previousElementSibling;
+                      if (b instanceof HTMLElement) b.focus();
+                    }
+                  }}
+                  onClick={() => choose(x)}
+                >
+                  {x.text}
+                </button>
+              ))}
+              {!filtered.some((x) => x.value !== '__add') && <p>No matching options</p>}
+            </div>
+          </div>
+        </dialog>,
+        document.body,
+      )}
+    </>
+  );
 }
-
+function Order({
+  index,
+  length,
+  run,
+  label,
+}: {
+  index: number;
+  length: number;
+  run: (n: number) => void;
+  label: string;
+}) {
+  return (
+    <div className="order">
+      {[-1, 1].map((step) => (
+        <button
+          type="button"
+          key={step}
+          aria-label={'Move ' + label + (step === 1 ? ' down' : ' up')}
+          disabled={index + step < 0 || index + step >= length}
+          onClick={() => run(step)}
+        >
+          {step === 1 ? '↓' : '↑'}
+        </button>
+      ))}
+    </div>
+  );
+}
+function Compare({ db, q }: { db: DB; q: Quote }) {
+  const [a, A] = useState(0),
+    [b, B] = useState(q.versions.length - 1);
+  const sides = [a, b].map((k) => comparison(q.versions[k], db));
+  const delta = round(sides[1].total - sides[0].total);
+  return (
+    <div>
+      <p>
+        Change from V{a + 1} to V{b + 1}　
+        <b>
+          {delta > 0 ? '+' : delta < 0 ? '−' : ''}
+          {rs(Math.abs(delta))}
+        </b>
+      </p>
+      <div className="compare">
+        {sides.map((v, j) => (
+          <div key={j}>
+            <Dropdown
+              aria-label={j ? 'Second version' : 'First version'}
+              value={j ? b : a}
+              onChange={(e) => (j ? B : A)(+e.target.value)}
+            >
+              {q.versions.map((_, k) => (
+                <option key={k} value={k}>
+                  V{k + 1}
+                </option>
+              ))}
+            </Dropdown>
+            <h3>{rs(v.total)}</h3>
+            {v.rooms.map((r, i) => (
+              <article key={i}>
+                <b>
+                  {r.name} · {rs(r.total)}
+                </b>
+                {r.lines.map((l, k) => (
+                  <p className={sides[1 - j].rooms[i]?.lines[k] === l ? '' : 'diff'} key={k}>
+                    {l}
+                  </p>
+                ))}
+              </article>
+            ))}
+            {v.details.map((l, k) => (
+              <p className={sides[1 - j].details[k] === l ? '' : 'diff'} key={k}>
+                {l}
+              </p>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 function ContactDialog({
   children,
   close,
@@ -156,7 +344,8 @@ async function api(path: string, data?: unknown) {
     headers: { 'Content-Type': 'application/json', 'X-Forma': '1' },
     body: data ? JSON.stringify(data) : undefined,
   });
-  if (res.status === 401 && data && path === 'workspace') location.reload();
+  if (res.status === 409 && path === 'workspace')
+    throw Error('Conflict: another tab saved a newer workspace.');
   const json: unknown = await res.json();
   if (!res.ok) throw Error(z.object({ error: z.string() }).parse(json).error);
   return json;
@@ -284,35 +473,71 @@ function Studio({ s }: { s: Session }) {
     [target, setTarget] = useState(''),
     [source, copy] = useState<Scope>(),
     [person, setPerson] = useState<Person>(),
+    [filterStatus, setFilterStatus] = useState(''),
     [search, find] = useState(''),
     [from, start] = useState(''),
     [to, end] = useState(''),
     [lo, min] = useState<number>(),
     [hi, max] = useState<number>(),
     [, refresh] = useState(0);
-  const queue = React.useRef({ running: false, dirty: false, timer: 0 });
+  const backupKey = 'forma.pending.' + s.account;
+  const [conflict, block] = useState(false);
+  function backup() {
+    try {
+      sessionStorage.setItem(backupKey, JSON.stringify(s));
+    } catch {
+      err('Browser recovery storage unavailable. Keep this tab open until saved.');
+    }
+  }
+  const queue = React.useRef({ running: false, blocked: false, dirty: false, timer: 0 });
   const persist = async () => {
     const state = queue.current;
-    if (state.running || !state.dirty) return;
+    if (state.running || !state.dirty || state.blocked) return;
     state.running = true;
     state.dirty = false;
     try {
       await api('workspace', s);
       s.revision++;
       state.running = false;
-      if (state.dirty) void persist();
-      else setStatus('Saved');
+      if (state.dirty) {
+        backup();
+        void persist();
+      } else {
+        try {
+          sessionStorage.removeItem(backupKey);
+        } catch {
+          /* storage unavailable */
+        }
+        setStatus('Saved');
+        err('');
+      }
     } catch (x) {
       state.dirty = true;
       state.running = false;
+      if (String(x).includes('Conflict:')) {
+        block(true);
+        state.blocked = true;
+        document.querySelectorAll('dialog[open]').forEach((d) => {
+          if (d instanceof HTMLDialogElement) d.close();
+        });
+        window.scrollTo(0, 0);
+        setStatus('Conflict');
+      } else {
+        setStatus('Retry');
+        if (x instanceof TypeError) {
+          clearTimeout(state.timer);
+          state.timer = window.setTimeout(persist, 5000);
+        }
+      }
       err(String(x));
-      setStatus('Retry');
     }
   };
   const update = () => {
     refresh((x) => x + 1);
     const state = queue.current;
     state.dirty = true;
+    backup();
+    if (state.blocked) return;
     setStatus('Saving…');
     clearTimeout(state.timer);
     state.timer = window.setTimeout(persist, 260);
@@ -324,8 +549,38 @@ function Studio({ s }: { s: Session }) {
         e.returnValue = true;
       }
     }
+    try {
+      const raw = sessionStorage.getItem(backupKey);
+      if (raw) {
+        const recovery = schema.parse(JSON.parse(raw));
+        if (recovery.account === s.account) {
+          if (JSON.stringify(db) === JSON.stringify(recovery.workspace))
+            sessionStorage.removeItem(backupKey);
+          else if (recovery.revision === s.revision) {
+            Object.assign(db, recovery.workspace);
+            update();
+          } else {
+            queue.current.blocked = true;
+            block(true);
+            setStatus('Conflict');
+            err('Earlier unsaved work differs from the server. Export it before reloading.');
+          }
+        }
+      }
+    } catch {
+      err('Unable to read recovery storage.');
+    }
+    function flush() {
+      void persist();
+    }
+    window.addEventListener('online', flush);
+    window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      window.removeEventListener('online', flush);
+      window.removeEventListener('pagehide', flush);
+    };
   }, []);
   const people = db.people,
     personOf = (q: Quote) => people.find((p) => p.id === q.person)!,
@@ -388,14 +643,34 @@ function Studio({ s }: { s: Session }) {
     return (
       <article key={q.id}>
         <div>
-          <b>{q.name}</b>
+          <b>{q.name}</b> · {q.versions.length ? q.status || 'Saved' : 'Draft'}
           <p>
             {personOf(q).name} · {q.property}
           </p>
         </div>
         <div className="actions">
-          {q.draft && <button onClick={() => open(q)}>Resume draft</button>}
-          {q.versions.length > 0 && (
+          <button
+            onClick={() => {
+              q.archived = !q.archived;
+              update();
+            }}
+          >
+            {q.archived ? 'Restore' : 'Archive'}
+          </button>
+          {!q.archived && q.draft && (
+            <button
+              onClick={() => {
+                if (confirm('Discard unfinished edits? Saved versions will be kept.')) {
+                  discard(db, q);
+                  update();
+                }
+              }}
+            >
+              Discard draft
+            </button>
+          )}
+          {!q.archived && q.draft && <button onClick={() => open(q)}>Resume draft</button>}
+          {!q.archived && q.versions.length > 0 && (
             <button onClick={() => open(q, q.versions.length)}>
               V{q.versions.length} · {rs(totals(q.versions.at(-1)!, db).total)}
             </button>
@@ -422,6 +697,7 @@ function Studio({ s }: { s: Session }) {
   );
   const shown = records.filter(
     ({ date, q, total }) =>
+      (!filterStatus || filterStatus === (q.status || 'Saved')) &&
       (!from || date >= from) &&
       (!to || date <= to) &&
       total >= (lo ?? lower) &&
@@ -457,7 +733,38 @@ function Studio({ s }: { s: Session }) {
           <small>{s.email}</small>
           <span role="status">{status}</span>
         </div>
-        {error && (
+        {conflict && (
+          <section role="alert">
+            A different revision is saved. Changes are paused.{' '}
+            <button
+              onClick={() => {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(
+                  new Blob([sessionStorage.getItem(backupKey) || JSON.stringify(s)], {
+                    type: 'application/json',
+                  }),
+                );
+                a.download = 'forma-unsaved-private.json';
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+              }}
+            >
+              Download private backup
+            </button>
+            <button
+              onClick={() => {
+                if (confirm('Discard local changes and load the server copy?')) {
+                  sessionStorage.removeItem(backupKey);
+                  queue.current.dirty = false;
+                  location.reload();
+                }
+              }}
+            >
+              Reload server copy
+            </button>
+          </section>
+        )}
+        {error && !conflict && (
           <section role="alert">
             {error}{' '}
             <button
@@ -470,298 +777,320 @@ function Studio({ s }: { s: Session }) {
             </button>
           </section>
         )}
-        {page === 'Dashboard' && (
-          <>
-            <div className="hero">
-              <small>YOUR WORKSPACE</small>
-              <h1>Studio overview</h1>
-              <button className="primary" onClick={() => create()}>
-                ＋ New quotation
-              </button>
-            </div>
-            <div className="bento">
-              {pages.slice(1).map((p, i) => (
-                <button key={p} onClick={() => nav(p)}>
-                  <small>{p} ↗</small>
-                  <h2>
-                    {i === 2
-                      ? records.length
-                      : people.filter((x) => x.customer === (i === 1)).length}
-                  </h2>
+        <div inert={conflict}>
+          {page === 'Dashboard' && (
+            <>
+              <div className="hero">
+                <small>YOUR WORKSPACE</small>
+                <h1>Studio overview</h1>
+                <button className="primary" onClick={() => create()}>
+                  ＋ New quotation
                 </button>
-              ))}
-              <section className="chart">
-                <small>Saved quotations · latest version</small>
-                <h2>{rs(amounts.reduce((a, b) => a + b, 0))}</h2>
-                {records.slice(0, 5).map(({ q, total }) => (
-                  <button key={q.id} onClick={() => open(q, q.versions.length)}>
-                    <div className="between">
-                      {q.name}
-                      <b>{rs(total)}</b>
-                    </div>
-                    <progress max={upper || 1} value={total} />
+              </div>
+              <div className="bento">
+                {pages.slice(1).map((p, i) => (
+                  <button key={p} onClick={() => nav(p)}>
+                    <small>{p} ↗</small>
+                    <h2>
+                      {i === 2
+                        ? records.length
+                        : people.filter((x) => x.customer === (i === 1)).length}
+                    </h2>
                   </button>
                 ))}
-                {!records.length && <p>Save your first quotation to compare project values.</p>}
+                <section className="chart">
+                  <small>Saved quotations · latest version</small>
+                  <h2>{rs(amounts.reduce((a, b) => a + b, 0))}</h2>
+                  {records.slice(0, 5).map(({ q, total }) => (
+                    <button key={q.id} onClick={() => open(q, q.versions.length)}>
+                      <div className="between">
+                        {q.name}
+                        <b>{rs(total)}</b>
+                      </div>
+                      <progress max={upper || 1} value={total} />
+                    </button>
+                  ))}
+                  {!records.length && <p>Save your first quotation to compare project values.</p>}
+                </section>
+                <section>
+                  <h2>Drafts</h2>
+                  {db.quotes
+                    .filter((q) => !q.archived && q.draft)
+                    .slice(0, 4)
+                    .map(card)}
+                  {!db.quotes.some((q) => !q.archived && q.draft) && <p>No drafts yet.</p>}
+                </section>
+              </div>
+            </>
+          )}
+          {['Leads', 'Customers'].includes(page) && (
+            <>
+              <div className="between">
+                <h1>{page}</h1>
+                <button
+                  className="primary"
+                  onClick={() =>
+                    setPerson({
+                      id: '',
+                      name: '',
+                      email: '',
+                      mobile: '',
+                      location: '',
+                      stage: page === 'Leads' ? 'New enquiry' : 'Converted',
+                      customer: page === 'Customers',
+                    })
+                  }
+                >
+                  ＋ Add {page === 'Leads' ? 'lead' : 'customer'}
+                </button>
+              </div>
+              {person && (
+                <ContactDialog
+                  close={() => setPerson(undefined)}
+                  title={(person.id ? 'Edit ' : 'New ') + (page === 'Leads' ? 'lead' : 'customer')}
+                >
+                  <form key={person.id} onSubmit={stagesForm}>
+                    <div className="grid">
+                      {(['name', 'mobile', 'location', 'email'] as const).map((k) => (
+                        <label key={k}>
+                          {k}
+                          <input
+                            required
+                            name={k}
+                            type={k === 'email' ? 'email' : k === 'mobile' ? 'tel' : 'text'}
+                            pattern={k === 'email' ? undefined : '.*\\S.*'}
+                            defaultValue={person[k]}
+                          />
+                        </label>
+                      ))}
+                      <label>
+                        Stage
+                        <Dropdown name="stage" defaultValue={person.stage}>
+                          {stages.map((x) => (
+                            <option key={x}>{x}</option>
+                          ))}
+                        </Dropdown>
+                      </label>
+                    </div>
+                    <div className="actions">
+                      <button className="primary">Save contact</button>
+                      <button type="button" onClick={() => setPerson(undefined)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                </ContactDialog>
+              )}
+              <section>
+                {filter}
+                {contactList.map((x) => (
+                  <article key={x.id}>
+                    <div>
+                      <b>{x.name}</b> · {x.stage}
+                      <p>
+                        {x.mobile} · {x.location} · {x.email}
+                      </p>
+                    </div>
+                    <div className="actions">
+                      <button onClick={() => setPerson(x)}>Edit</button>
+                      {!x.customer && (
+                        <button
+                          onClick={() => {
+                            convert(x);
+                            update();
+                          }}
+                        >
+                          Convert to customer
+                        </button>
+                      )}
+                      <button className="primary" onClick={() => create(x.id)}>
+                        Make quotation
+                      </button>
+                    </div>
+                  </article>
+                ))}
+                {!contactList.length && <p>No matching contacts. Add a contact to get started.</p>}
               </section>
+            </>
+          )}
+          {page === 'New quotation' && (
+            <>
+              <h1>{source ? 'Copy quotation' : 'New quotation'}</h1>
+              <form onSubmit={make}>
+                <label>
+                  Customer or lead
+                  <Dropdown
+                    name="person"
+                    value={target}
+                    required
+                    onChange={(e) => setTarget(e.target.value)}
+                  >
+                    <option value="">Choose a contact</option>
+                    {people.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} · {p.location} · {p.customer ? 'Customer' : 'Lead'}
+                      </option>
+                    ))}
+                  </Dropdown>
+                </label>
+                {people
+                  .filter((x) => x.id === target)
+                  .map((x) => (
+                    <p key={x.id}>
+                      {x.mobile} · {x.email} · {x.location}
+                      {!x.customer ? ' · Converts on first save' : ''}
+                    </p>
+                  ))}
+                <button type="button" onClick={() => nav('Customers')}>
+                  Add customer
+                </button>
+                <div className="grid">
+                  <label>
+                    Project name
+                    <input name="name" required />
+                  </label>
+                  <label>
+                    Property type
+                    <input name="property" placeholder="2BHK" required />
+                  </label>
+                  <label>
+                    Budget ₹<input type="number" min="0" step="any" name="budget" required />
+                  </label>
+                </div>
+                {source &&
+                  ['discount', 'tax'].map((k) => (
+                    <label key={k}>
+                      <input type="checkbox" name={k} /> Copy {k}
+                    </label>
+                  ))}
+                <button className="primary">Create draft</button>
+              </form>
+            </>
+          )}
+          {page === 'Quotation' && (
+            <>
+              <div className="between">
+                <h1>Quotations</h1>
+                <button className="primary" onClick={() => create()}>
+                  ＋ New quotation
+                </button>
+              </div>
               <section>
                 <h2>Drafts</h2>
-                {db.quotes
-                  .filter((q) => q.draft)
-                  .slice(0, 4)
-                  .map(card)}
-                {!db.quotes.some((q) => q.draft) && <p>No drafts yet.</p>}
+                {db.quotes.filter((q) => !q.archived && q.draft).map(card)}
+                {!db.quotes.some((q) => !q.archived && q.draft) && <p>No unfinished quotations.</p>}
               </section>
-            </div>
-          </>
-        )}
-        {['Leads', 'Customers'].includes(page) && (
-          <>
-            <div className="between">
-              <h1>{page}</h1>
-              <button
-                className="primary"
-                onClick={() =>
-                  setPerson({
-                    id: '',
-                    name: '',
-                    email: '',
-                    mobile: '',
-                    location: '',
-                    stage: page === 'Leads' ? 'New enquiry' : 'Converted',
-                    customer: page === 'Customers',
-                  })
-                }
-              >
-                ＋ Add {page === 'Leads' ? 'lead' : 'customer'}
-              </button>
-            </div>
-            {person && (
-              <ContactDialog
-                close={() => setPerson(undefined)}
-                title={(person.id ? 'Edit ' : 'New ') + (page === 'Leads' ? 'lead' : 'customer')}
-              >
-                <form key={person.id} onSubmit={stagesForm}>
-                  <div className="grid">
-                    {(['name', 'mobile', 'location', 'email'] as const).map((k) => (
-                      <label key={k}>
-                        {k}
+              <section>
+                <h2>Saved quotations</h2>
+                <label>
+                  Status
+                  <Dropdown value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+                    <option value="">All statuses</option>
+                    {statuses.map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </Dropdown>
+                </label>
+                <div className="grid">
+                  {filter}
+                  <label>
+                    From
+                    <input type="date" value={from} onChange={(e) => start(e.target.value)} />
+                  </label>
+                  <label>
+                    To
+                    <input type="date" value={to} onChange={(e) => end(e.target.value)} />
+                  </label>
+                  {records.length > 0 && (
+                    <>
+                      <label>
+                        Min {rs(lo ?? lower)}
                         <input
-                          required
-                          name={k}
-                          type={k === 'email' ? 'email' : k === 'mobile' ? 'tel' : 'text'}
-                          pattern={k === 'email' ? undefined : '.*\\S.*'}
-                          defaultValue={person[k]}
+                          type="range"
+                          step="any"
+                          min={lower}
+                          max={upper}
+                          value={lo ?? lower}
+                          onChange={(e) => min(+e.target.value)}
                         />
                       </label>
-                    ))}
-                    <label>
-                      Stage
-                      <Dropdown name="stage" defaultValue={person.stage}>
-                        {stages.map((x) => (
-                          <option key={x}>{x}</option>
-                        ))}
-                      </Dropdown>
-                    </label>
-                  </div>
-                  <div className="actions">
-                    <button className="primary">Save contact</button>
-                    <button type="button" onClick={() => setPerson(undefined)}>
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              </ContactDialog>
-            )}
-            <section>
-              {filter}
-              {contactList.map((x) => (
-                <article key={x.id}>
-                  <div>
-                    <b>{x.name}</b> · {x.stage}
-                    <p>
-                      {x.mobile} · {x.location} · {x.email}
-                    </p>
-                  </div>
-                  <div className="actions">
-                    <button onClick={() => setPerson(x)}>Edit</button>
-                    {!x.customer && (
-                      <button
-                        onClick={() => {
-                          convert(x);
-                          update();
-                        }}
-                      >
-                        Convert to customer
-                      </button>
-                    )}
-                    <button className="primary" onClick={() => create(x.id)}>
-                      Make quotation
-                    </button>
-                  </div>
-                </article>
-              ))}
-              {!contactList.length && <p>No matching contacts. Add a contact to get started.</p>}
-            </section>
-          </>
-        )}
-        {page === 'New quotation' && (
-          <>
-            <h1>{source ? 'Copy quotation' : 'New quotation'}</h1>
-            <form onSubmit={make}>
-              <label>
-                Customer or lead
-                <Dropdown
-                  name="person"
-                  value={target}
-                  required
-                  onChange={(e) => setTarget(e.target.value)}
+                      <label>
+                        Max {rs(hi ?? upper)}
+                        <input
+                          type="range"
+                          step="any"
+                          min={lower}
+                          max={upper}
+                          value={hi ?? upper}
+                          onChange={(e) => max(+e.target.value)}
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
+                <button
+                  onClick={() => {
+                    min(500000);
+                    max(1000000);
+                  }}
                 >
-                  <option value="">Choose a contact</option>
-                  {people.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} · {p.location} · {p.customer ? 'Customer' : 'Lead'}
-                    </option>
-                  ))}
-                </Dropdown>
-              </label>
-              {people
-                .filter((x) => x.id === target)
-                .map((x) => (
-                  <p key={x.id}>
-                    {x.mobile} · {x.email} · {x.location}
-                    {!x.customer ? ' · Converts on first save' : ''}
-                  </p>
-                ))}
-              <button type="button" onClick={() => nav('Customers')}>
-                Add customer
-              </button>
-              <div className="grid">
-                <label>
-                  Project name
-                  <input name="name" required />
-                </label>
-                <label>
-                  Property type
-                  <input name="property" placeholder="2BHK" required />
-                </label>
-                <label>
-                  Budget ₹<input type="number" min="0" step="any" name="budget" required />
-                </label>
-              </div>
-              {source &&
-                ['discount', 'tax'].map((k) => (
-                  <label key={k}>
-                    <input type="checkbox" name={k} /> Copy {k}
-                  </label>
-                ))}
-              <button className="primary">Create draft</button>
-            </form>
-          </>
-        )}
-        {page === 'Quotation' && (
-          <>
-            <div className="between">
-              <h1>Quotations</h1>
-              <button className="primary" onClick={() => create()}>
-                ＋ New quotation
-              </button>
-            </div>
+                  ₹5–10 lakh
+                </button>
+                <button
+                  onClick={() => {
+                    setFilterStatus('');
+                    min(undefined);
+                    max(undefined);
+                    start('');
+                    end('');
+                    find('');
+                  }}
+                >
+                  Clear filters
+                </button>
+                {shown.map(({ q }) => card(q))}
+                {!shown.length && <p>No matching quotations.</p>}
+              </section>
+            </>
+          )}
+          {page === 'Quotation' && (
             <section>
-              <h2>Drafts</h2>
-              {db.quotes.filter((q) => q.draft).map(card)}
-              {!db.quotes.some((q) => q.draft) && <p>No unfinished quotations.</p>}
+              <details>
+                <summary>
+                  Archived quotations ({db.quotes.filter((q) => q.archived).length})
+                </summary>
+                {db.quotes.filter((q) => q.archived).map(card)}
+              </details>
             </section>
-            <section>
-              <h2>Saved quotations</h2>
-              <div className="grid">
-                {filter}
-                <label>
-                  From
-                  <input type="date" value={from} onChange={(e) => start(e.target.value)} />
-                </label>
-                <label>
-                  To
-                  <input type="date" value={to} onChange={(e) => end(e.target.value)} />
-                </label>
-                {records.length > 0 && (
-                  <>
-                    <label>
-                      Min {rs(lo ?? lower)}
-                      <input
-                        type="range"
-                        step="any"
-                        min={lower}
-                        max={upper}
-                        value={lo ?? lower}
-                        onChange={(e) => min(+e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Max {rs(hi ?? upper)}
-                      <input
-                        type="range"
-                        step="any"
-                        min={lower}
-                        max={upper}
-                        value={hi ?? upper}
-                        onChange={(e) => max(+e.target.value)}
-                      />
-                    </label>
-                  </>
-                )}
-              </div>
-              <button
-                onClick={() => {
-                  min(500000);
-                  max(1000000);
-                }}
-              >
-                ₹5–10 lakh
-              </button>
-              <button
-                onClick={() => {
-                  min(undefined);
-                  max(undefined);
-                  start('');
-                  end('');
-                  find('');
-                }}
-              >
-                Clear filters
-              </button>
-              {shown.map(({ q }) => card(q))}
-              {!shown.length && <p>No matching quotations.</p>}
-            </section>
-          </>
-        )}
-        {page === 'Editor' && active && (
-          <Editor
-            key={active.id + ':' + version}
-            db={db}
-            q={active}
-            n={version}
-            update={update}
-            open={open}
-            create={create}
-            error={err}
-          />
-        )}
-        {page === 'Studio settings' && (
-          <Settings
-            db={db}
-            update={update}
-            logout={async () => {
-              if (status !== 'Saved') return err('Finish saving before signing out.');
-              try {
-                await api('logout', {});
-                location.reload();
-              } catch (x) {
-                err(String(x));
-              }
-            }}
-          />
-        )}
+          )}
+          {page === 'Editor' && active && (
+            <Editor
+              key={active.id + ':' + version}
+              db={db}
+              q={active}
+              n={version}
+              update={update}
+              open={open}
+              create={create}
+              error={err}
+            />
+          )}
+          {page === 'Studio settings' && (
+            <Settings
+              db={db}
+              update={update}
+              logout={async () => {
+                if (status !== 'Saved') return err('Finish saving before signing out.');
+                try {
+                  await api('logout', {});
+                  location.reload();
+                } catch (x) {
+                  err(String(x));
+                }
+              }}
+            />
+          )}
+        </div>
       </main>
     </>
   );
@@ -1051,7 +1380,9 @@ function Item({
   update,
   remove,
   duplicate,
+  order,
 }: {
+  order: React.ReactNode;
   duplicate: Change;
   l: Line;
   db: DB;
@@ -1166,6 +1497,7 @@ function Item({
         Amount<output>{c.valid ? rs(c.amount) : 'Incomplete'}</output>
       </label>
       <div className="line-actions">
+        {order}
         <button title="Duplicate component" aria-label="Duplicate component" onClick={duplicate}>
           <svg
             width="17"
@@ -1216,6 +1548,7 @@ function Editor({
   const v = n ? q.versions[n - 1] : q.draft!,
     p = db.people.find((x) => x.id === q.person)!,
     t = totals(v, db);
+  const [panel, panelSet] = useState('');
   const [show, set] = useState(true);
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => set(!entry.isIntersecting));
@@ -1252,6 +1585,70 @@ function Editor({
           Budget {rs(q.budget)} · {balance(q.budget, t.total)}
         </b>
       </div>
+      <div className="actions tools">
+        <button onClick={() => panelSet('Project details')}>Edit project</button>
+        {q.versions.length > 0 && (
+          <label>
+            Status
+            <Dropdown
+              value={q.status || 'Saved'}
+              onChange={(e) => {
+                q.status = statuses.find((x) => x === e.target.value);
+                update();
+              }}
+            >
+              {statuses.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </Dropdown>
+          </label>
+        )}
+        {q.versions.length > 1 && (
+          <button onClick={() => panelSet('Compare versions')}>Compare versions</button>
+        )}
+      </div>
+      {panel && (
+        <ContactDialog title={panel} close={() => panelSet('')}>
+          {panel === 'Project details' ? (
+            <form
+              onSubmit={(e) => {
+                const f = fields(e);
+                if (!f.name || !f.property) return;
+                q.name = f.name;
+                q.property = f.property;
+                q.budget = +f.budget;
+                update();
+                panelSet('');
+              }}
+            >
+              <p>Applies to all versions of this quotation.</p>
+              <label>
+                Project name
+                <input required name="name" defaultValue={q.name} />
+              </label>
+              <label>
+                Property type
+                <input required name="property" defaultValue={q.property} />
+              </label>
+              <label>
+                Budget ₹
+                <input
+                  type="number"
+                  name="budget"
+                  required
+                  min="0"
+                  max="10000000000"
+                  step="0.01"
+                  defaultValue={q.budget}
+                />
+              </label>
+              <button className="primary">Save details</button>
+            </form>
+          ) : (
+            <Compare q={q} db={db} />
+          )}
+        </ContactDialog>
+      )}
       <div className="between">
         <div>
           {q.draft && <button onClick={() => open(q)}>Draft</button>}
@@ -1308,6 +1705,15 @@ function Editor({
               />
               {!n && (
                 <div className="actions">
+                  <Order
+                    index={i}
+                    length={v.spaces.length}
+                    label="space"
+                    run={(step) => {
+                      move(v.spaces, i, step);
+                      update();
+                    }}
+                  />
                   <button
                     onClick={() => {
                       duplicateSpace(v, i);
@@ -1332,6 +1738,17 @@ function Editor({
             </div>
             {space.items.map((l, j) => (
               <Item
+                order={
+                  <Order
+                    index={j}
+                    length={space.items.length}
+                    label="component"
+                    run={(step) => {
+                      move(space.items, j, step);
+                      update();
+                    }}
+                  />
+                }
                 key={j}
                 l={l}
                 db={db}
