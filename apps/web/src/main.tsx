@@ -2083,7 +2083,7 @@ function Settings({
       </div>
       <Verification session={session} />
       <NumberSettings db={db} update={update} status={status} />
-      <PaymentSettings db={db} update={update} />
+      <PaymentSettings db={db} update={update} status={status} />
       <TermsSettings db={db} update={update} status={status} />
       <section className="pdf-options">
         <details>
@@ -2357,7 +2357,13 @@ function Item({
     </div>
   );
 }
-function PaymentSettings({ db, update }: { db: DB; update: Change }) {
+function PaymentSettings({ db, update, status }: StudioSettingProps) {
+  const [submitted, setSubmitted] = useState(false);
+  const saving = submitted && status === 'Saving…';
+  useEffect(() => {
+    if (status === 'Saved') setSubmitted(false);
+  }, [status]);
+
   const [rows, setRows] = useState<NonNullable<DB['payments']>>(() =>
     structuredClone(db.payments ?? standardPayments()),
   );
@@ -2452,24 +2458,41 @@ function PaymentSettings({ db, update }: { db: DB; update: Change }) {
         <strong>
           {plan.percent}% allocated {dirty ? '· Unsaved changes' : ''}
         </strong>
-        {plan.valid ? (
+        <div className="actions">
+          {dirty && (
+            <button onClick={() => setRows(structuredClone(db.payments ?? standardPayments()))}>
+              Cancel changes
+            </button>
+          )}
           <button
             className="primary"
-            disabled={!dirty}
+            aria-busy={saving}
+            disabled={!plan.valid || saving}
             onClick={() => {
+              if (!dirty && status === 'Saved' && db.payments) {
+                toast('Payment schedule already saved');
+                return;
+              }
               db.payments = structuredClone(rows);
-              update();
+              setSubmitted(true);
+              update('Payment schedule saved for all quotation PDFs');
             }}
           >
-            Save payment terms
+            {saving ? 'Saving…' : 'Save payment terms'}
           </button>
-        ) : (
-          <p role="alert" className="field-error">
-            Enter a milestone, due condition and percentage (up to two decimals) for each row.
-            Percentages must total 100%.
-          </p>
-        )}
+        </div>
       </div>
+      {!plan.valid && (
+        <p role="alert" className="field-error">
+          Enter a milestone, due condition and percentage (up to two decimals) for each row.
+          Percentages must total 100%.
+        </p>
+      )}
+      {submitted && status === 'Retry' && (
+        <p role="alert" className="field-error">
+          Payment terms haven’t synced. Save again to retry.
+        </p>
+      )}
     </section>
   );
 }
