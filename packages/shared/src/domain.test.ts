@@ -15,6 +15,10 @@ import {
   calculate,
   copyScope,
   commit,
+  nextNumber,
+  standardPayments,
+  paymentPlan,
+  workspace,
   type Quote,
 } from './domain.js';
 const db = initial();
@@ -73,7 +77,11 @@ it('converts on first save and supports branching and overwrite', () => {
     base: 0,
     draft: v,
   };
+  d.numberStart = 'QA/2026/009';
+  d.quotes.push(q);
+  expect(q.number).toBeUndefined();
   commit(d, q, false);
+  expect(q.number).toBe('QA/2026/009');
   expect(d.people[0].customer).toBe(true);
   for (const tax of [1, 2]) {
     q.draft = { ...structuredClone(v), tax };
@@ -85,6 +93,21 @@ it('converts on first save and supports branching and overwrite', () => {
   commit(d, q, true);
   expect(q.versions.map((v) => v.tax)).toEqual([5, 1, 2]);
   expect(q.draft).toBeNull();
+  expect(q.number).toBe('QA/2026/009');
+  q.archived = true;
+  expect(nextNumber(d)).toBe('QA/2026/010');
+  const copy = {
+    ...q,
+    id: 'second',
+    number: undefined,
+    archived: false,
+    versions: [],
+    draft: copyScope(v, true, true),
+  };
+  commit(d, copy, false);
+  expect(copy.number).toBe('QA/2026/010');
+  expect(nextNumber(d, 'NEW-999')).toBe('NEW-999');
+  expect(nextNumber(d, 'invalid')).toBeUndefined();
 });
 it('duplicates independent items and spaces and deducts a percentage once', () => {
   const d = initial(),
@@ -173,8 +196,31 @@ it('handles legacy rows without keys, material changes, discounts and tax', () =
   next.tax = 5;
   expect(changes(v, next, d).map((x) => x.after?.name)).toEqual([
     'Shelf',
-    '18 mm plywood',
+    'Plywood',
     'Discount',
     'Tax',
   ]);
+});
+it('allocates all paise to milestones without negative or nonzero balancing rows', () => {
+  const rows = standardPayments();
+  for (const total of [0, 0.01, 8635, 45982.79]) {
+    const plan = paymentPlan(rows, total);
+    expect(plan.valid).toBe(true);
+    expect(plan.rows.reduce((sum, m) => sum + Math.round(m.amount * 100), 0)).toBe(
+      Math.round(total * 100),
+    );
+    expect(plan.rows.at(-1)?.amount).toBe(0);
+  }
+  expect(paymentPlan(rows, 10000).rows.map((m) => m.amount)).toEqual([1000, 5000, 3500, 500, 0]);
+});
+it('validates studio schedules and supports existing workspaces without settings', () => {
+  const d = initial();
+  expect(workspace.safeParse(d).success).toBe(true);
+  d.payments = standardPayments();
+  expect(workspace.safeParse(d).success).toBe(true);
+  d.payments[0].percent = 11;
+  expect(workspace.safeParse(d).success).toBe(false);
+  d.payments[0].percent = 10;
+  d.payments[0].due = ' ';
+  expect(workspace.safeParse(d).success).toBe(false);
 });

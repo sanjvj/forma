@@ -49,7 +49,7 @@ Retain autosaved drafts, resume, saved quotation search, inclusive date and amou
 
 ### SPACE-01 · Room workflow
 
-**Add space** creates a clearly separated room. Finish one room before moving on or revisit it later. Renaming Kitchen to Hall after entering components changes the label everywhere in the working version without losing lines, references or pricing. Each room shows a live subtotal in the editor only. Preserve room grouping in the PDF and omit room subtotals.
+**Add space** creates a clearly separated room. Finish one room before moving on or revisit it later. Renaming Kitchen to Hall after entering components changes the label everywhere in the working version without losing lines, references or pricing. Show a live subtotal in the editor and a section total under each room in the PDF.
 
 ### LINE-01 · Inline entry
 
@@ -105,7 +105,7 @@ Select a source quotation and version and a destination customer. Provide indepe
 
 ### PDF-01 · Download and send
 
-**Save as PDF** downloads a file directly without opening print. No print action. Preserve room names and component details, exclude room subtotals and show the approved quotation breakdown. Confirm branding, legal text, currency, columns and version label. Keep private information out of the file.
+**Save as PDF** downloads a file directly without opening print. No print action. Preserve room names and component details, include room subtotals and show the approved quotation breakdown. Confirm branding, legal text, currency, columns and version label. Keep private information out of the file.
 
 **WhatsApp** and **Gmail** must deliver the selected PDF to the intended contact’s number and email respectively. A compose link or prefilled text alone does not satisfy this requirement. Bind each delivery to the chosen content and recipient. Report failure, pending and confirmed state accurately. Avoid duplicate messages on retry. Use a central business account for each channel. Provider onboarding, confirmation, draft eligibility and delivery evidence remain open. Do not send live test messages without approval.
 
@@ -120,3 +120,14 @@ Select a source quotation and version and a destination customer. Provide indepe
 ## 5. Release and later work
 
 Close the [decision register](DECISIONS.md) with the owner, then attach tests and implementation evidence to each ID. Pricing, account separation, responsive entry, revision integrity and real PDF delivery are release gates. Additional CRM pages and team access require a separate decision.
+
+## Studio numbering, payment terms and internal notes
+
+- Studio settings accepts a starting reference such as `FRM-2026-042`. The rightmost digits increment, retaining leading zeroes. Change the year in the prefix to start a new annual series. Existing and archived references in each series stay reserved.
+- A first successful V1 save assigns the number. Drafts consume none. Revisions and overwrites keep it. A copied quotation receives its own number on V1. Old saved quotations can be numbered individually. The number appears on PDFs and is searchable.
+- Internal notes autosave at quotation level across versions. Exclude them from copies and all customer documents. Private workspace backups still contain them.
+- Edit milestones, percentage shares and due conditions only in Studio settings. Require a total of 100%. Start with 10%, 50%, 35%, 5% and 0%. Apply the current studio terms to each PDF export, including re-exports of old versions. Calculate amounts from the final discounted total including tax, reconciling cumulative shares in paise. Keep this schedule out of the quotation editor and comparison.
+
+## A4 customer document
+
+Use a fresh page for each major section even when the preceding page has space. Order the cover, room pricing, pricing overview, payment schedule, material specifications and conditions with signature and date. Repeat column headings on overflow and number all pages. The supplied format supersedes the earlier PDF subtotal exclusion. Keep the quote number, version and editable payment schedule. Review the studio's sample commercial wording before customer use. Existing project materials remain unchanged.

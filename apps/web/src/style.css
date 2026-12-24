@@ -1696,3 +1696,103 @@ button.hold-button {
     transition: none;
   }
 }
+
+.quote-ref,
+.number-settings strong {
+  color: var(--color-moss);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.number-settings form,
+.payment-row {
+  display: grid;
+  gap: 14px;
+  align-items: end;
+  margin: 14px 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+.number-settings small,
+.number-settings strong {
+  display: block;
+}
+.payment-row {
+  grid-template-columns: minmax(0, 1fr) 100px minmax(0, 1.5fr) 42px;
+}
+.payment-row label span {
+  display: none;
+}
+.payment-row button {
+  padding: 0;
+}
+.payment-head {
+  background: var(--color-mist);
+  padding: 10px 0;
+  border-radius: 10px;
+}
+.payment-head b {
+  padding-left: 10px;
+}
+.private-notes {
+  background: white;
+  border: 1px solid var(--soft-line);
+  border-radius: 14px;
+  padding: 14px 18px;
+  margin: 16px 0;
+}
+.private-notes summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pdf-options textarea,
+.private-notes textarea {
+  background: var(--color-paper);
+  border: 1px solid var(--soft-line);
+  border-radius: 10px;
+  padding: 12px;
+  width: 100%;
+  resize: vertical;
+  font-size: 16px;
+}
+@media (max-width: 760px) {
+  .number-settings form {
+    grid-template-columns: 1fr;
+  }
+  .payment-row {
+    grid-template-columns: minmax(0, 1fr) 85px;
+    gap: 8px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--soft-line);
+  }
+  .payment-row label span {
+    display: block;
+  }
+  .payment-head {
+    display: none;
+  }
+  .payment-row button {
+    justify-self: end;
+    width: 44px;
+  }
+}
+.number-settings form {
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+.number-settings form > * {
+  margin: 0;
+}
+.number-settings button:disabled,
+#payments button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pdf-options textarea {
+  margin: 12px 0;
+  line-height: 1.65;
+}
+.pdf-options summary {
+  cursor: pointer;
+  color: var(--color-moss);
+  font-weight: 600;
+}

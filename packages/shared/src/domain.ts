@@ -37,6 +37,16 @@ const line = product.extend({
   qty: amount,
   unit,
 });
+const milestone = z.object({ name: str, due: str, percent: amount.nullable() });
+export function standardPayments() {
+  return [
+    { name: 'Onboarding', percent: 10, due: 'On approval' },
+    { name: 'Design signoff', percent: 50, due: 'Finalization of designs' },
+    { name: 'Upon material delivery', percent: 35, due: 'On material dispatch' },
+    { name: 'Final handover', percent: 5, due: 'Handing over your dream home' },
+    { name: 'Non modular', percent: 0, due: '100% needs to be done' },
+  ];
+}
 const scope = z.object({
   spaces: z.array(z.object({ name: str, items: z.array(line) })),
   materials: z.array(material),
@@ -46,7 +56,13 @@ const scope = z.object({
   date: str,
 });
 export const statuses = ['Saved', 'Sent', 'Approved', 'Rejected', 'Expired'] as const;
+export const numberFormat = z
+  .string()
+  .max(64)
+  .regex(/^[\p{L}\p{N} ._\/-]*[0-9]$/u);
 const quote = z.object({
+  number: numberFormat.optional(),
+  internalNotes: z.string().max(5000).optional(),
   id: z.uuid(),
   name: names,
   archived: z.boolean().optional(),
@@ -58,7 +74,24 @@ const quote = z.object({
   draft: scope.nullable(),
   base: z.int().min(0),
 });
+export const exampleTerms = [
+  'The exact price of your project will depend on measurements, scope of work and change in designs / material / finishes.',
+  'To move forward with development of measurement-based designs, you will have to pay 10% of this estimate as a non-refundable advance.',
+  'The initial estimates may not include civil, plumbing, gas-piping or electrical work. The exact value of the quote will depend on the site conditions.',
+  "The studio will not be responsible for any delays from the Builder's side. Delay of payment from the client's side will reflect on the handover of the project.",
+  'Accessories are also essential to complete the installation process. Complete material packages of accessories can be dispatched only after 100% of payment for the same. There will be no deviation.',
+  'On occasion of project cancellation, 10% of booking advance paid by the client for doing the design, 2D detailed drawings & 3D views will not be refunded, irrespective of the phase of design.',
+  'The final coat of paint (if done by builder or by our team) should be done only after completion of entire works to avoid any reworks.',
+  'All your woodwork is covered under the studio’s 10-year warranty. This safeguards you against any defect in manufacturing or in installation workmanship.',
+  "All accessories, hardware and applications are covered as per the respective Manufacturer's Warranty Policy. You can refer to the studio’s work contract for a detailed description of our warranty policy.",
+];
 export const workspace = z.object({
+  terms: z.string().max(12000).optional(),
+  payments: z
+    .array(milestone)
+    .refine((rows) => paymentPlan(rows, 0).valid)
+    .optional(),
+  numberStart: numberFormat.optional(),
   people: z.array(contact),
   quotes: z.array(quote),
   products: z.array(product),
@@ -95,10 +128,25 @@ export function initial(): DB {
       { name: 'mm', perFoot: 304.8 },
       { name: 'ft', perFoot: 1 },
     ],
-    materials: ['18 mm plywood', 'Matte laminate', 'Soft-close hinges'].map((name) => ({
+    materials: [
+      ['Plywood', 'Green Ply Ecotec (MR & BWP) / Century Sainik (MR & BWP)'],
+      ['Laminates', 'Merino / Century / Greenlam / Mikasa / Dorby'],
+      ['Cabinet Panel Thickness', '18 mm'],
+      ['Cabinet Back Panel Thickness', '8 mm'],
+      ['Shutter Thickness', '18 mm'],
+      ['Laminate Selection', 'As per design'],
+      [
+        'Edge Band',
+        '0.8 mm for carcass; 1.5 mm & 2.0 mm for shutters – Rehau / E3 / Mearaki / Equivalent',
+      ],
+      ['Hinges', 'Hettich – Onsys / Veosys'],
+      ['Drawer Slide', 'Ebco – Eco Glide Concealed Slide'],
+      ['Handles', 'Up to 300 mm from Material Library'],
+    ].map(([name, details]) => ({
       name,
+      details,
       direction: 'Upgrade',
-      details: 'Included in base price',
+
       price: 0,
     })),
   };
@@ -142,6 +190,31 @@ export function calculate(l: Line, db: DB) {
   const valid = value > 0 && Number.isFinite(money) && money < 1e12 && l.qty > 0 && !!l.name.trim();
   return { valid, value, amount: valid ? money : 0 };
 }
+export function paymentPlan(payments: z.infer<typeof milestone>[], total: number) {
+  let units = 0,
+    allocated = 0,
+    valid = true;
+  const paise = Math.round(total * 100);
+  const rows = payments.map((row) => {
+    const percent = row.percent ?? 0;
+    if (
+      !row.name.trim() ||
+      !row.due.trim() ||
+      row.percent === null ||
+      percent > 100 ||
+      percent < 0 ||
+      round(percent) !== percent
+    )
+      valid = false;
+    units += Math.round(percent * 100);
+    // Round cumulative paise so the final payment reconciles without a balancing charge.
+    const through = Math.round((paise * units) / 10000);
+    const amount = (through - allocated) / 100;
+    allocated = through;
+    return { ...row, amount };
+  });
+  return { rows, percent: units / 100, valid: valid && units === 10000 };
+}
 export function totals(v: Scope, db: DB) {
   const rooms = v.spaces.map((s) =>
     round(s.items.reduce((a, l) => a + calculate(l, db).amount, 0)),
@@ -178,11 +251,38 @@ export function convert(p: Person) {
   p.customer = true;
   p.stage = 'Converted';
 }
+export function numberStart(db: DB) {
+  return db.numberStart ?? 'FRM-' + today().slice(0, 4) + '-001';
+}
+// The final run of digits is the counter. Archived numbers remain reserved.
+export function nextNumber(db: DB, start = numberStart(db)) {
+  const digits = start.match(/[0-9]+$/)?.[0];
+  if (!digits || !numberFormat.safeParse(start).success) return undefined;
+  const prefix = start.slice(0, -digits.length);
+  let next = BigInt(digits);
+  for (const { number } of db.quotes) {
+    if (!number) continue;
+    const suffix = number.match(/[0-9]+$/)?.[0];
+    if (!suffix || number.slice(0, -suffix.length).toLowerCase() !== prefix.toLowerCase()) continue;
+    const used = BigInt(suffix);
+    if (used >= next) next = used + 1n;
+  }
+  const result = prefix + String(next).padStart(digits.length, '0');
+  return result.length <= 64 ? result : undefined;
+}
+export function assignNumber(db: DB, q: Quote) {
+  if (q.number) return;
+  const number = nextNumber(db);
+  if (!number) throw Error('Choose a shorter quotation number in Studio settings.');
+  db.numberStart = numberStart(db);
+  q.number = number;
+}
 export function commit(db: DB, q: Quote, same: boolean) {
   const v = q.draft,
     p = db.people.find((p) => p.id === q.person);
   if (!v || !p || !totals(v, db).valid || (same && !q.versions[q.base - 1]))
     throw Error('Complete all spaces and check prices first.');
+  if (!q.versions.length) assignNumber(db, q);
   v.date = today();
   if (same) q.versions[q.base - 1] = v;
   else q.versions.push(v);

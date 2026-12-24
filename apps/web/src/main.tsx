@@ -10,7 +10,14 @@ import {
   type Material,
   type Line,
   type Scope,
+  paymentPlan,
+  standardPayments,
+  exampleTerms,
+  initial,
   register,
+  assignNumber,
+  nextNumber,
+  numberStart,
   stages,
   snapshot,
   rs,
@@ -495,6 +502,8 @@ async function api(path: string, data?: unknown) {
   });
   if (res.status === 409 && path === 'workspace')
     throw Error('Conflict: another tab saved a newer workspace.');
+  if ((res.status === 401 || res.status === 403) && path === 'workspace' && data)
+    window.dispatchEvent(new Event('forma-lock'));
   const json: unknown = await res.json();
   if (!res.ok) throw Error(z.object({ error: z.string() }).parse(json).error);
   return json;
@@ -506,6 +515,13 @@ const fields = (e: React.FormEvent<HTMLFormElement>) => {
   );
 };
 const uid = () => crypto.randomUUID();
+function notifyAccountChange() {
+  try {
+    localStorage.setItem('forma-session-change', crypto.randomUUID());
+  } catch {
+    /* session checks also run on focus */
+  }
+}
 function Login() {
   const [signup, toggle] = useState(false),
     [error, err] = useState(''),
@@ -526,7 +542,7 @@ function Login() {
               signup ? 'signup' : 'login',
               Object.fromEntries(new FormData(e.currentTarget)),
             );
-            location.replace(location.pathname);
+            notifyAccountChange();
             location.reload();
           } catch (x) {
             err(message(x));
@@ -578,9 +594,52 @@ function Start() {
       .then((x) => set(schema.parse(x)))
       .catch((x) => err(message(x)));
   }, []);
+  useEffect(() => {
+    if (!s) return;
+    let alive = true;
+    let timer = 0;
+    function lock() {
+      if (!alive) return;
+      alive = false;
+      set(undefined);
+      err('Sign in again.');
+    }
+    async function check() {
+      try {
+        const active = z
+          .object({ account: z.uuid(), expires: z.string() })
+          .parse(await api('session'));
+        if (!alive) return;
+        if (active.account !== s?.account) return lock();
+        clearTimeout(timer);
+        timer = window.setTimeout(lock, Math.max(0, Date.parse(active.expires) - Date.now()));
+      } catch (x) {
+        if (!(x instanceof TypeError)) lock();
+      }
+    }
+    function changed(e: StorageEvent) {
+      if (e.key === 'forma-session-change') lock();
+    }
+    window.addEventListener('storage', changed);
+    window.addEventListener('forma-lock', lock);
+    window.addEventListener('pageshow', check);
+    window.addEventListener('focus', check);
+    void check();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('forma-lock', lock);
+      window.removeEventListener('pageshow', check);
+      window.removeEventListener('focus', check);
+    };
+  }, [s]);
   if (error)
     return error.includes('Sign in') ? (
-      <Login />
+      <>
+        <Feedback key="signed-out" />
+        <Login />
+      </>
     ) : (
       <main>
         {error}
@@ -588,7 +647,10 @@ function Start() {
       </main>
     );
   return s ? (
-    <Studio s={s} />
+    <>
+      <Feedback />
+      <Studio s={s} />
+    </>
   ) : (
     <main className="waiting" aria-busy="true">
       <strong>◫ Forma</strong>
@@ -683,6 +745,7 @@ function Studio({ s }: { s: Session }) {
         }
       }
     } catch (x) {
+      if (state.blocked) return;
       state.dirty = true;
       state.running = false;
       if (message(x).includes('Conflict:')) {
@@ -750,6 +813,8 @@ function Studio({ s }: { s: Session }) {
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', warn);
     return () => {
+      queue.current.blocked = true;
+      clearTimeout(queue.current.timer);
       window.removeEventListener('beforeunload', warn);
       window.removeEventListener('online', flush);
       window.removeEventListener('pagehide', flush);
@@ -874,7 +939,9 @@ function Studio({ s }: { s: Session }) {
     return (
       <article key={q.id}>
         <div>
-          <b>{q.name}</b> · {q.versions.length ? q.status || 'Saved' : 'Draft'}
+          <b>{q.name}</b>
+          {q.number && <strong className="quote-ref"> · {q.number}</strong>} ·{' '}
+          {q.versions.length ? q.status || 'Saved' : 'Draft'}
           <p>
             {personOf(q).name} · {q.property}
           </p>
@@ -953,7 +1020,7 @@ function Studio({ s }: { s: Session }) {
       (!to || date <= to) &&
       total >= (lo ?? lower) &&
       total <= (hi ?? upper) &&
-      (q.name + ' ' + personOf(q).name).toLowerCase().includes(search.toLowerCase()),
+      [q.number, q.name, personOf(q).name].join(' ').toLowerCase().includes(search.toLowerCase()),
   );
   const pages = ['Dashboard', 'Leads', 'Customers', 'Quotation'];
   return (
@@ -1076,6 +1143,7 @@ function Studio({ s }: { s: Session }) {
                   {records.slice(0, 5).map(({ q, total }) => (
                     <button key={q.id} onClick={() => open(q, q.versions.length)}>
                       <div className="between">
+                        {q.number && q.number + ' · '}
                         {q.name}
                         <b>{rs(total)}</b>
                       </div>
@@ -1344,7 +1412,8 @@ function Studio({ s }: { s: Session }) {
                   .filter(
                     (q) =>
                       q.archived &&
-                      (q.name + ' ' + personOf(q).name)
+                      [q.number, q.name, personOf(q).name]
+                        .join(' ')
                         .toLowerCase()
                         .includes(search.toLowerCase()),
                   )
@@ -1352,7 +1421,10 @@ function Studio({ s }: { s: Session }) {
                 {!db.quotes.some(
                   (q) =>
                     q.archived &&
-                    (q.name + ' ' + personOf(q).name).toLowerCase().includes(search.toLowerCase()),
+                    [q.number, q.name, personOf(q).name]
+                      .join(' ')
+                      .toLowerCase()
+                      .includes(search.toLowerCase()),
                 ) && <p>No archived quotations found.</p>}
               </section>
             </>
@@ -1377,6 +1449,7 @@ function Studio({ s }: { s: Session }) {
                 if (status !== 'Saved') return err('Finish saving before signing out.');
                 try {
                   await api('logout', {});
+                  notifyAccountChange();
                   location.reload();
                 } catch (x) {
                   err(message(x));
@@ -1593,6 +1666,61 @@ function ChoiceForm({
     </form>
   );
 }
+function NumberSettings({ db, update }: { db: DB; update: Change }) {
+  const [value, setValue] = useState(numberStart(db));
+  const start = value.trim();
+  const next = nextNumber(db, start);
+  return (
+    <section className="number-settings">
+      <h2>Quotation numbering</h2>
+      <p>
+        Enter the first number in your series. Only the final digits increase. Change the year here
+        when starting a new series.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!next) return;
+          db.numberStart = start;
+          setValue(start);
+          update();
+        }}
+      >
+        <label>
+          Starting number
+          <input
+            name="numberStart"
+            maxLength={64}
+            value={value}
+            placeholder="FRM-2026-001"
+            onChange={(e) => setValue(e.target.value)}
+            aria-invalid={!next || undefined}
+          />
+        </label>
+        <div aria-live="polite">
+          {next ? (
+            <>
+              <small>Next quotation</small>
+              <strong>{next}</strong>
+            </>
+          ) : (
+            <p className="field-error">
+              End with digits, for example STUDIO-001. Use letters, spaces, dots, underscores,
+              slashes or hyphens in the prefix.
+            </p>
+          )}
+        </div>
+        <button disabled={!next || start === numberStart(db)} className="primary">
+          Apply numbering
+        </button>
+      </form>
+      <small>
+        Assigned at V1. Revisions keep their number. Used numbers, including archived ones, are
+        skipped.
+      </small>
+    </section>
+  );
+}
 function Settings({ db, update, logout }: { db: DB; update: Change; logout: () => void }) {
   const [kind, setKind] = useState<Kind>();
   return (
@@ -1601,6 +1729,62 @@ function Settings({ db, update, logout }: { db: DB; update: Change; logout: () =
         <h1>Studio settings</h1>
         <button onClick={logout}>Sign out</button>
       </div>
+      <NumberSettings db={db} update={update} />
+      <PaymentSettings db={db} update={update} />
+      <section className="pdf-options">
+        <h2>Terms &amp; conditions</h2>
+        <p>
+          One clause per line. Review the sample advance, cancellation and warranty clauses before
+          sending. Your current wording appears on every export.
+        </p>
+        <textarea
+          rows={9}
+          maxLength={12000}
+          aria-label="PDF terms"
+          value={db.terms ?? exampleTerms.join('\n')}
+          onChange={(e) => {
+            db.terms = e.target.value;
+            update();
+          }}
+        />
+        <details>
+          <summary>Sample materials and components</summary>
+          <p>
+            Add missing examples to studio defaults. Existing entries and quotations stay unchanged.
+            Set sample component rates before use.
+          </p>
+          <button
+            onClick={() => {
+              const sample = initial();
+              for (const m of sample.materials)
+                if (!db.materials.some((x) => x.name.toLowerCase() === m.name.toLowerCase()))
+                  db.materials.push(m);
+              for (const name of [
+                'Shoe Rack Unit',
+                'TV Base Unit',
+                'TV Wall Panel',
+                'Swing Wardrobe Unit',
+                'Loft Frame & Shutter',
+                'Study Table Top',
+                'Hob Side Base Unit',
+                'Sink Side Base Unit',
+              ])
+                if (!db.products.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+                  db.products.push({
+                    name,
+                    type: 'Cabinet',
+                    description: name.includes('Side Base')
+                      ? 'High Gloss Finish (BWP)'
+                      : 'Smooth Finish (MR)',
+                    rate: 0,
+                  });
+              update();
+            }}
+          >
+            Add missing examples
+          </button>
+        </details>
+      </section>
       <p>Illustrative rates and materials. Changes apply to future selections only.</p>
       <section>
         <h2>Component defaults</h2>
@@ -1834,6 +2018,122 @@ function Item({
     </div>
   );
 }
+function PaymentSettings({ db, update }: { db: DB; update: Change }) {
+  const [rows, setRows] = useState<NonNullable<DB['payments']>>(() =>
+    structuredClone(db.payments ?? standardPayments()),
+  );
+  const refresh = () => setRows([...rows]);
+  const plan = paymentPlan(rows, 0);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(db.payments ?? standardPayments());
+  return (
+    <section id="payments">
+      <div className="between">
+        <h2>Payment schedule</h2>
+        <button
+          onClick={() => {
+            rows.push({ name: '', due: '', percent: 0 });
+            refresh();
+          }}
+        >
+          ＋ Milestone
+        </button>
+      </div>
+      <p>
+        Shown only on quotation PDFs. Amounts are calculated from the final total including GST.
+        Changes apply to all future exports, including older versions.
+      </p>
+      <div className="payment-row payment-head">
+        <b>Milestone</b>
+        <b>%</b>
+        <b>Due</b>
+      </div>
+      {rows.map((m, i) => (
+        <div className="payment-row" key={i}>
+          <label>
+            <span>Milestone</span>
+            <input
+              aria-label={'Milestone ' + (i + 1)}
+              maxLength={500}
+              value={m.name}
+              onChange={(e) => {
+                m.name = e.target.value;
+                refresh();
+              }}
+            />
+          </label>
+          <label>
+            <span>%</span>
+            <input
+              aria-label={'Percentage ' + (i + 1)}
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              value={m.percent ?? ''}
+              onChange={(e) => {
+                m.percent =
+                  e.target.value === '' ? null : Math.min(100, Math.max(0, +e.target.value));
+                refresh();
+              }}
+            />
+          </label>
+          <label>
+            <span>Due</span>
+            <input
+              aria-label={'Due ' + (i + 1)}
+              maxLength={500}
+              value={m.due}
+              onChange={(e) => {
+                m.due = e.target.value;
+                refresh();
+              }}
+            />
+          </label>
+
+          <button
+            aria-label={'Remove milestone ' + (i + 1)}
+            onClick={async () => {
+              if (
+                await ask(
+                  'Remove milestone?',
+                  m.name || 'This payment row will be removed.',
+                  'Remove milestone',
+                )
+              ) {
+                rows.splice(i, 1);
+                refresh();
+              }
+            }}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      <div className="between">
+        <strong>
+          {plan.percent}% allocated {dirty ? '· Unsaved changes' : ''}
+        </strong>
+        {plan.valid ? (
+          <button
+            className="primary"
+            disabled={!dirty}
+            onClick={() => {
+              db.payments = structuredClone(rows);
+              update();
+            }}
+          >
+            Save payment terms
+          </button>
+        ) : (
+          <p role="alert" className="field-error">
+            Enter a milestone, due condition and percentage (up to two decimals) for each row.
+            Percentages must total 100%.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
 function Editor({
   db,
   q,
@@ -1926,6 +2226,7 @@ function Editor({
     <>
       <div className="hero">
         <small>
+          {q.number && q.number + ' / '}
           {q.property} / {n ? 'VERSION ' + n : q.base ? 'DRAFT FROM V' + q.base : 'DRAFT'}
         </small>
         <h1>{q.name}</h1>
@@ -1937,6 +2238,30 @@ function Editor({
         </b>
       </div>
       <div className="actions tools">
+        {!q.number && q.versions.length > 0 && (
+          <button
+            onClick={async () => {
+              if (
+                await ask(
+                  'Assign quotation number?',
+                  'Use ' +
+                    nextNumber(db) +
+                    ' for every version of this quotation? Previously downloaded files stay unchanged.',
+                  'Assign number',
+                )
+              ) {
+                try {
+                  assignNumber(db, q);
+                  update('Quotation numbered');
+                } catch (e) {
+                  error(message(e));
+                }
+              }
+            }}
+          >
+            Assign {nextNumber(db)}
+          </button>
+        )}
         <button onClick={() => panelSet('Project details')}>Edit project</button>
         {q.versions.length > 0 && (
           <label>
@@ -2064,6 +2389,24 @@ function Editor({
           {t.valid ? 'Total' : 'Partial total'}　{rs(t.total)} ↓
         </button>
       )}
+      <details className="private-notes" key={q.id}>
+        <summary>Internal notes {q.internalNotes?.trim() ? '· Added' : ''}</summary>
+        <p id="note-hint">
+          Private to your studio. Shared across versions and excluded from PDFs and copies.
+        </p>
+        <textarea
+          aria-label="Internal notes"
+          aria-describedby="note-hint"
+          rows={3}
+          maxLength={5000}
+          placeholder="Add a reminder, supplier price or negotiation detail…"
+          value={q.internalNotes || ''}
+          onChange={(e) => {
+            q.internalNotes = e.target.value;
+            update();
+          }}
+        />
+      </details>
       <fieldset disabled={!!n}>
         {!v.spaces.length && (
           <section>
@@ -2271,7 +2614,6 @@ function Editor({
 }
 createRoot(document.getElementById('root')!).render(
   <>
-    <Feedback />
     <Start />
   </>,
 );
