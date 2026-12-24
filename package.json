@@ -10,7 +10,12 @@
     "build": "tsc -p tsconfig.server.json && vite build apps/web",
     "start": "node --env-file-if-exists=.env dist/apps/api/src/index.js",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate deploy"
+    "db:migrate": "prisma migrate deploy",
+    "db:backup": "node --env-file=.env scripts/database.mjs backup",
+    "db:verify": "node --env-file=.env scripts/database.mjs verify",
+    "db:restore": "node --env-file=.env scripts/database.mjs restore",
+    "db:list": "node --env-file=.env scripts/database.mjs list",
+    "db:check": "node --test scripts/check-backup.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4",
