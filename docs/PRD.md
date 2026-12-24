@@ -135,3 +135,9 @@ Use a fresh page for each major section even when the preceding page has space. 
 ## Verified email and password recovery
 
 A new user follows a single-use email link and sets a password before a studio is created. Existing users keep access and verify their email in Studio settings using their current password. Only verified accounts can reset a password. A successful reset revokes all previous sessions and requires sign-in again. No customer or quotation information belongs in account emails.
+
+## Studio-wide terms and numbering feedback
+
+Studio settings previews the next number, distinguishes an unapplied starting number and explains issued numbers. Allow reapplying a valid series without advancing the counter. Report success after the workspace saves.
+
+Edit terms in a separate draft. Cancel discards those edits. Save requires at least one clause. Display the same ordered clauses in Studio settings, every quotation preview and every subsequent PDF export, including re-exports of older versions. Existing downloaded files remain unchanged.

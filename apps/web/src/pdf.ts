@@ -5,7 +5,7 @@ import {
   totals,
   paymentPlan,
   standardPayments,
-  exampleTerms,
+  quotationTerms,
   calculate,
   rs,
 } from '../../../packages/shared/src/domain.js';
@@ -228,21 +228,17 @@ export async function download(db: DB, q: Quote, v: Scope, n: number) {
   if (!v.materials.length) text('No materials specified.', 51, y + 16, 9, false, muted);
   page('Terms & Conditions', 'Commercial, execution and warranty conditions');
   y = 114;
-  const clauses = db.terms?.split('\n') ?? exampleTerms;
-  clauses
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .forEach((clause, i) => {
-      const lines = wrap(clause, 475);
-      space(Math.min(660, lines.length * 13 + 8));
-      text(String(i + 1) + '.', 51, y, 9);
-      for (const s of lines) {
-        space(1);
-        text(s, 68, y);
-        y += 13;
-      }
-      y += 7;
-    });
+  quotationTerms(db.terms).forEach((clause, i) => {
+    const lines = wrap(clause, 475);
+    space(Math.min(660, lines.length * 13 + 8));
+    text(String(i + 1) + '.', 51, y, 9);
+    for (const s of lines) {
+      space(1);
+      text(s, 68, y);
+      y += 13;
+    }
+    y += 7;
+  });
   space(78);
   text('Signature', 213, y + 41, 8, false, muted);
   text('Date: ____________________', 51, y + 61, 8);

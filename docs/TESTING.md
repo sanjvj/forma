@@ -43,3 +43,11 @@ Refresh dashboard, contacts, settings, archive, a draft and V2. Confirm both Bac
 ## Account email acceptance
 
 Use a development database with SMTP_HOST unset and a fictional address. Create an account on a phone-sized viewport, open the local message and confirm matching passwords. Sign in and check the verified badge. Request a reset in another browser. Confirm that a partial password mismatch leaves the link usable, a completed reset revokes previous sessions, a second use fails, and the replacement password preserves the workspace. Existing unverified owners should be able to sign in and verify via settings with their current password. Confirm no message is created for an unknown reset address.
+
+## Studio settings regression
+
+Apply a unique series ending in 042 and refresh. Reapply without changing it, then change the starting number twice. Verify the button returns to its enabled state after each save. Check V1 and V2 share 042 and that the next copied project receives 043.
+
+Edit and cancel a clause, then save two clauses and refresh. Check the preview on an existing saved version and export that version again. The PDF must contain only the latest saved terms, numbered once. A blank set cannot be saved.
+
+For payment terms, change the first share to 15% and confirm the 105% schedule cannot be saved. Set the second share to 45%, save and repeat without editing. The action should remain available with a confirmation. Cancel an unsaved due-condition edit, then reload. Save a different due condition and re-export an existing version. Verify its PDF uses the updated shares and due condition.

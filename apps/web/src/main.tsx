@@ -12,7 +12,7 @@ import {
   type Scope,
   paymentPlan,
   standardPayments,
-  exampleTerms,
+  quotationTerms,
   initial,
   register,
   assignNumber,
@@ -1681,6 +1681,7 @@ function Studio({ s }: { s: Session }) {
           )}
           {page === 'Studio settings' && (
             <Settings
+              status={status}
               session={s}
               db={db}
               update={update}
@@ -1905,7 +1906,12 @@ function ChoiceForm({
     </form>
   );
 }
-function NumberSettings({ db, update }: { db: DB; update: Change }) {
+type StudioSettingProps = { db: DB; status: string; update: (text?: string) => void };
+function NumberSettings({ db, update, status }: StudioSettingProps) {
+  const [applying, setApplying] = useState(false);
+  useEffect(() => {
+    if (status !== 'Saving…') setApplying(false);
+  }, [status]);
   const [value, setValue] = useState(numberStart(db));
   const start = value.trim();
   const next = nextNumber(db, start);
@@ -1919,10 +1925,15 @@ function NumberSettings({ db, update }: { db: DB; update: Change }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!next) return;
-          db.numberStart = start;
+          if (!next || applying) return;
           setValue(start);
-          update();
+          if (db.numberStart === start && status === 'Saved') {
+            toast('Numbering already applied. Next quotation · ' + next);
+            return;
+          }
+          db.numberStart = start;
+          setApplying(true);
+          update('Numbering saved. Next quotation · ' + next);
         }}
       >
         <label>
@@ -1939,7 +1950,9 @@ function NumberSettings({ db, update }: { db: DB; update: Change }) {
         <div aria-live="polite">
           {next ? (
             <>
-              <small>Next quotation</small>
+              <small>
+                {start === numberStart(db) ? 'Next quotation' : 'Preview · next quotation'}
+              </small>
               <strong>{next}</strong>
             </>
           ) : (
@@ -1949,10 +1962,16 @@ function NumberSettings({ db, update }: { db: DB; update: Change }) {
             </p>
           )}
         </div>
-        <button disabled={!next || start === numberStart(db)} className="primary">
-          Apply numbering
+        <button disabled={!next || applying} aria-busy={applying} className="primary">
+          {applying ? 'Applying…' : 'Apply numbering'}
         </button>
       </form>
+      {next && start !== next && (
+        <p>This series already has issued numbers. The next available number is {next}.</p>
+      )}
+      {status === 'Retry' && (
+        <p className="field-error">Changes are not synced. Apply again to retry.</p>
+      )}
       <small>
         Assigned at V1. Revisions keep their number. Used numbers, including archived ones, are
         skipped.
@@ -1960,15 +1979,99 @@ function NumberSettings({ db, update }: { db: DB; update: Change }) {
     </section>
   );
 }
+function TermsPreview({ db }: { db: DB }) {
+  const clauses = quotationTerms(db.terms);
+  return (
+    <details className="terms-preview">
+      <summary>
+        Terms &amp; conditions · {clauses.length} {clauses.length === 1 ? 'clause' : 'clauses'}
+      </summary>
+      <ol>
+        {clauses.map((entry, i) => (
+          <li key={i}>{entry}</li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+function TermsSettings({ db, update, status }: StudioSettingProps) {
+  const [draft, edit] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const saved = quotationTerms(db.terms).join('\n');
+  const clean = quotationTerms(draft ?? '').join('\n');
+  useEffect(() => {
+    if (!saving || status === 'Saving…') return;
+    if (status === 'Saved') edit(undefined);
+    setSaving(false);
+  }, [saving, status]);
+  return (
+    <section className="pdf-options terms-settings">
+      <div className="between">
+        <h2>Terms &amp; conditions</h2>
+        {draft === undefined && <button onClick={() => edit(saved)}>Edit terms</button>}
+      </div>
+      <p>
+        These terms apply to every quotation, including older versions when you export them again.
+      </p>
+      {db.terms === undefined && (
+        <p>Review the sample advance, cancellation and warranty clauses before sending.</p>
+      )}
+      {draft === undefined ? (
+        <TermsPreview db={db} />
+      ) : (
+        <>
+          <label>
+            One clause per line. Numbering is automatic.
+            <textarea
+              autoFocus
+              rows={9}
+              maxLength={12000}
+              aria-label="PDF terms"
+              readOnly={saving}
+              value={draft}
+              onChange={(e) => edit(e.target.value)}
+            />
+          </label>
+          {!clean && <p className="field-error">Enter at least one clause before saving.</p>}
+          {status === 'Retry' && (
+            <p className="field-error">Terms are not synced. Save again to retry.</p>
+          )}
+          <div className="between">
+            <small>{draft.length.toLocaleString('en-IN')} / 12,000 characters</small>
+            <div className="actions">
+              <button disabled={saving} onClick={() => edit(undefined)}>
+                Cancel
+              </button>
+              <button
+                className="primary"
+                aria-busy={saving}
+                disabled={saving || !clean}
+                onClick={() => {
+                  db.terms = clean;
+                  setSaving(true);
+                  update('Terms saved for all quotations');
+                }}
+              >
+                {saving ? 'Saving…' : 'Save terms'}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 function Settings({
+  status,
   db,
   update,
   logout,
   session,
 }: {
+  status: string;
   session: Session;
   db: DB;
-  update: Change;
+  update: (text?: string) => void;
   logout: () => void;
 }) {
   const [kind, setKind] = useState<Kind>();
@@ -1979,24 +2082,10 @@ function Settings({
         <button onClick={logout}>Sign out</button>
       </div>
       <Verification session={session} />
-      <NumberSettings db={db} update={update} />
-      <PaymentSettings db={db} update={update} />
+      <NumberSettings db={db} update={update} status={status} />
+      <PaymentSettings db={db} update={update} status={status} />
+      <TermsSettings db={db} update={update} status={status} />
       <section className="pdf-options">
-        <h2>Terms &amp; conditions</h2>
-        <p>
-          One clause per line. Review the sample advance, cancellation and warranty clauses before
-          sending. Your current wording appears on every export.
-        </p>
-        <textarea
-          rows={9}
-          maxLength={12000}
-          aria-label="PDF terms"
-          value={db.terms ?? exampleTerms.join('\n')}
-          onChange={(e) => {
-            db.terms = e.target.value;
-            update();
-          }}
-        />
         <details>
           <summary>Sample materials and components</summary>
           <p>
@@ -2268,7 +2357,13 @@ function Item({
     </div>
   );
 }
-function PaymentSettings({ db, update }: { db: DB; update: Change }) {
+function PaymentSettings({ db, update, status }: StudioSettingProps) {
+  const [submitted, setSubmitted] = useState(false);
+  const saving = submitted && status === 'Saving…';
+  useEffect(() => {
+    if (status === 'Saved') setSubmitted(false);
+  }, [status]);
+
   const [rows, setRows] = useState<NonNullable<DB['payments']>>(() =>
     structuredClone(db.payments ?? standardPayments()),
   );
@@ -2363,24 +2458,41 @@ function PaymentSettings({ db, update }: { db: DB; update: Change }) {
         <strong>
           {plan.percent}% allocated {dirty ? '· Unsaved changes' : ''}
         </strong>
-        {plan.valid ? (
+        <div className="actions">
+          {dirty && (
+            <button onClick={() => setRows(structuredClone(db.payments ?? standardPayments()))}>
+              Cancel changes
+            </button>
+          )}
           <button
             className="primary"
-            disabled={!dirty}
+            aria-busy={saving}
+            disabled={!plan.valid || saving}
             onClick={() => {
+              if (!dirty && status === 'Saved' && db.payments) {
+                toast('Payment schedule already saved');
+                return;
+              }
               db.payments = structuredClone(rows);
-              update();
+              setSubmitted(true);
+              update('Payment schedule saved for all quotation PDFs');
             }}
           >
-            Save payment terms
+            {saving ? 'Saving…' : 'Save payment terms'}
           </button>
-        ) : (
-          <p role="alert" className="field-error">
-            Enter a milestone, due condition and percentage (up to two decimals) for each row.
-            Percentages must total 100%.
-          </p>
-        )}
+        </div>
       </div>
+      {!plan.valid && (
+        <p role="alert" className="field-error">
+          Enter a milestone, due condition and percentage (up to two decimals) for each row.
+          Percentages must total 100%.
+        </p>
+      )}
+      {submitted && status === 'Retry' && (
+        <p role="alert" className="field-error">
+          Payment terms haven’t synced. Save again to retry.
+        </p>
+      )}
     </section>
   );
 }
@@ -2859,6 +2971,7 @@ function Editor({
           {!t.valid && <p>Complete each space and check the amounts before saving.</p>}
         </div>
       )}
+      <TermsPreview db={db} />
     </>
   );
 }
